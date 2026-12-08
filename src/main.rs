@@ -1,33 +1,41 @@
-//! ZENTRA Cloud 2.0 (v5) API 테스트 서버.
+//! 송내중앙중학교 기상관측소 서버.
 //!
-//! - `GET /`             : 테스트 페이지
-//! - `GET /api/status`   : 토큰 설정 여부, 기본 기기 ID
-//! - `GET /api/devices`  : ZENTRA `GET /v5/devices` 프록시
-//! - `GET /api/data`     : ZENTRA `GET /v5/devices/{device_id}/data` 프록시
+//! - `GET /`               : 기상 대시보드 (static/index.html)
+//! - `GET /test.html`      : ZENTRA API 테스트 페이지
+//! - `GET /api/dashboard`  : 대시보드 데이터 (`?range=24h|7d`), 수집기가 모은 메모리 데이터에서 계산
+//! - `GET /api/status`     : 토큰·기기·수집기 상태
+//! - `GET /api/devices`, `GET /api/data` : ZENTRA v5 프록시 (테스트 페이지용, 응답 그대로 전달)
 //!
-//! 프록시는 ZENTRA 응답(상태 코드와 본문)을 그대로 넘긴다.
 //! 토큰은 `ZENTRA_API_TOKEN` 환경변수(Railway) 또는 로컬의 `API_key_Zentracloud.txt`에서 읽고,
 //! 서버 밖으로 내보내지 않는다.
 
-use std::{sync::Arc, time::Duration};
+mod collector;
+mod store;
+mod weather;
+mod zentra;
+
+use std::sync::Arc;
 
 use axum::{
     extract::{Query, State},
     http::{header, StatusCode},
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::json;
+use tokio::sync::RwLock;
+use tower_http::services::ServeDir;
 
-const ZENTRA_BASE: &str = "https://api.zentracloud.io/v5";
+use store::{Range, Store};
+
 const KEY_FILE: &str = "API_key_Zentracloud.txt";
 
 struct AppState {
-    token: Option<String>,
+    zentra: Option<zentra::Client>,
     default_device_id: Option<String>,
-    http: reqwest::Client,
+    store: Arc<RwLock<Store>>,
 }
 
 #[derive(Deserialize)]
@@ -42,25 +50,32 @@ struct DataQuery {
     next_token: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct DashboardQuery {
+    range: Option<String>,
+}
+
 #[tokio::main]
 async fn main() {
     let state = Arc::new(AppState {
-        token: load_token(),
+        zentra: load_token().map(zentra::Client::new),
         default_device_id: load_default_device_id(),
-        http: reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .build()
-            .expect("HTTP 클라이언트 생성 실패"),
+        store: Arc::new(RwLock::new(Store::default())),
     });
-    if state.token.is_none() {
-        eprintln!("경고: ZENTRA_API_TOKEN 또는 {KEY_FILE}이 비어 있어 API 호출이 실패합니다.");
+    match &state.zentra {
+        Some(client) => {
+            tokio::spawn(collector::run(client.clone(), state.default_device_id.clone(), state.store.clone()));
+        }
+        None => eprintln!("경고: ZENTRA_API_TOKEN 또는 {KEY_FILE}이 비어 있어 데이터를 수집하지 않습니다."),
     }
 
+    let static_dir = std::env::var("STATIC_DIR").unwrap_or_else(|_| "static".into());
     let app = Router::new()
-        .route("/", get(|| async { Html(include_str!("../static/index.html")) }))
         .route("/api/status", get(status))
+        .route("/api/dashboard", get(dashboard))
         .route("/api/devices", get(devices))
         .route("/api/data", get(data))
+        .fallback_service(ServeDir::new(static_dir))
         .with_state(state);
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
@@ -100,10 +115,21 @@ async fn status(State(state): State<Arc<AppState>>) -> Response {
     json_response(
         StatusCode::OK,
         json!({
-            "token_configured": state.token.is_some(),
+            "token_configured": state.zentra.is_some(),
             "default_device_id": state.default_device_id,
+            "collector": state.store.read().await.summary(),
         }),
     )
+}
+
+async fn dashboard(State(state): State<Arc<AppState>>, Query(q): Query<DashboardQuery>) -> Response {
+    let range = match q.range.as_deref() {
+        None | Some("24h") => Range::Day,
+        Some("7d") => Range::Week,
+        Some(_) => return error(StatusCode::BAD_REQUEST, "range는 24h 또는 7d만 쓸 수 있습니다."),
+    };
+    let body = state.store.read().await.dashboard(range);
+    ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
 }
 
 async fn devices(State(state): State<Arc<AppState>>) -> Response {
@@ -132,19 +158,11 @@ async fn data(State(state): State<Arc<AppState>>, Query(q): Query<DataQuery>) ->
 }
 
 async fn proxy(state: &AppState, path: &str, params: &[(&str, String)]) -> Response {
-    let Some(token) = state.token.as_deref() else {
+    let Some(client) = &state.zentra else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "서버에 ZENTRA API 토큰이 설정되지 않았습니다.");
     };
 
-    let result = state
-        .http
-        .get(format!("{ZENTRA_BASE}{path}"))
-        .bearer_auth(token)
-        .query(params)
-        .send()
-        .await;
-
-    match result {
+    match client.get(path, params).await {
         Ok(resp) => {
             let code = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
             let content_type = resp

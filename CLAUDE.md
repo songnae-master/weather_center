@@ -11,12 +11,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - ZENTRA Cloud(https://app.zentracloud.io)와 Claude는 같은 학교 업무 계정으로 등록되어 있다. 체험 기간은 2026-12-22 종료 — 이후 API 사용 가능 여부는 요금제에 달려 있다.
 - 스택: 백엔드는 Rust(axum), 배포는 Railway(사용자가 이미 쓰는 서버, [Dockerfile](Dockerfile)로 빌드).
 
-## 현재 코드: ZENTRA API 테스트 서버
+## 아키텍처
 
-[src/main.rs](src/main.rs) 하나에 서버가 있고, 테스트 페이지 [static/index.html](static/index.html)은 `include_str!`로 바이너리에 포함된다(페이지를 고치면 다시 빌드해야 한다).
+Rust(axum) 서버 하나가 수집·계산·화면 제공을 모두 맡는다.
 
-- `GET /api/devices`, `GET /api/data`는 ZENTRA 응답(상태 코드·본문)을 그대로 넘기는 프록시다.
-- 환경변수: `ZENTRA_API_TOKEN`(없으면 로컬 키 파일), `ZENTRA_DEVICE_ID`(기본 기기 ID, 선택), `PORT`(기본 8080).
+- [src/collector.rs](src/collector.rs): 시작 시 ZENTRA에서 7일치(`window=7d`, `next_token` 페이지 반복)를 받고, 이후 10분마다 최근 3시간을 다시 받아 합친다. 429면 `detail`의 시각까지 기다린다. ZENTRA 요청 한도가 기기 단위라서 **화면이 ZENTRA를 직접 부르지 않고 이 수집기만 부르는 구조**를 유지해야 한다.
+- [src/store.rs](src/store.rs): 메모리에 최근 8일만 보관(재시작하면 다시 받음, DB는 아직 없음). ZENTRA 항목 이름을 내부 키로 바꾸고(`key_for`), `error_code≠0` 값은 버린다. `/api/dashboard`의 JSON(현재값, 오늘 통계, 안전 기준 판정, 24h 원자료/7d 1시간 평균 시계열, 강수 막대, 바람장미)을 여기서 만든다. 기압은 kPa→hPa로 바꿔 내보낸다.
+- [src/weather.rs](src/weather.rs): 기상청 정의의 체감온도(여름 5~9월은 습구온도 기반, 겨울은 바람냉각), 보퍼트 계급, 16방위, 풍향 벡터 평균.
+- [src/zentra.rs](src/zentra.rs): v5 클라이언트. [src/main.rs](src/main.rs): 라우트와 `static/` 파일 제공(`STATIC_DIR`, 기본 `static`).
+- 화면: [static/index.html](static/index.html)이 대시보드(빌드 도구 없는 단일 HTML, 차트는 직접 그린 SVG), [static/test.html](static/test.html)이 API 테스트 페이지(`/api/devices`, `/api/data` 프록시 사용). 학교 로고는 `static/logo.png`(또는 `.svg`)에 두면 헤더에 표시되고, 없으면 숨겨진다.
+- 안전 기준(폭염 체감 33°C, 돌풍 14m/s, 시간당 강수 30mm, 낙뢰 10km)은 [docs/curriculum-plan.md](docs/curriculum-plan.md)의 예시 값이다. 기준의 80%부터 '주의'. 이 관측기 데이터에는 낙뢰 항목이 없어 '데이터 없음'으로 표시한다.
+- 디자인: dataviz 스킬 기준(팔레트 토큰, 2계열 차트는 파랑·주황만, 이중 y축 금지, 모든 차트에 '표로 보기', 동기화된 십자선). 중학생 대상이라 본문 17px, 설명은 쉬운 말과 교육과정 성취기준 태그로 붙인다.
+- 환경변수: `ZENTRA_API_TOKEN`(없으면 로컬 키 파일), `ZENTRA_DEVICE_ID`(없으면 첫 기기), `PORT`(기본 8080), `STATIC_DIR`.
 
 ## ZENTRA Cloud 2.0 API (실측 확인)
 
@@ -29,13 +35,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 명령
 
-이 머신에는 cargo와 Railway CLI가 없다. 빌드와 실행은 Docker로 한다.
+이 머신에는 cargo가 없다. 빌드·테스트는 Docker로 한다. Railway CLI는 `~/.local/bin/railway`에 있고 이 폴더는 `weather-center` 프로젝트의 `weather_center` 서비스에 연결되어 있다(`main` push 시 자동 배포).
 
 ```bash
+# 테스트 (target/에 캐시)
+docker run --rm --user "$(id -u):$(id -g)" -e CARGO_HOME=/app/target/cargo-home -v "$PWD":/app -w /app rust:1-slim cargo test
+# 테스트 하나만
+docker run --rm --user "$(id -u):$(id -g)" -e CARGO_HOME=/app/target/cargo-home -v "$PWD":/app -w /app rust:1-slim cargo test store::tests::today_sums_precip_and_solar
+# 로컬 실행 (static/을 마운트하면 HTML 수정이 새로고침만으로 반영된다)
 docker build -t weather-center-test .
-docker run --rm -p 8080:8080 -e ZENTRA_API_TOKEN=... -e ZENTRA_DEVICE_ID=A4102136 weather-center-test
-# Cargo.lock 갱신
-docker run --rm -v "$PWD":/app -w /app rust:1-slim cargo generate-lockfile
+docker run --rm -p 8080:8080 -v "$PWD/static":/app/static:ro -e ZENTRA_API_TOKEN="$(tr -d '[:space:]' < API_key_Zentracloud.txt)" -e ZENTRA_DEVICE_ID=A4102136 weather-center-test
+# 화면 확인 (headless Chrome)
+google-chrome --headless=new --no-sandbox --hide-scrollbars --virtual-time-budget=8000 --window-size=1280,3400 --screenshot=$TMPDIR/shot.png http://localhost:8080/
 ```
 
 ## 규칙
