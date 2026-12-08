@@ -1,0 +1,6 @@
+target/
+.git/
+.claude/
+API_key*
+.env*
+docs/

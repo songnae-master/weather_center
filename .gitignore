@@ -1,0 +1,6 @@
+API_key_Zentracloud.txt
+API_key*
+.env
+.env.*
+.claude/
+/target
