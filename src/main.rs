@@ -46,7 +46,7 @@ struct DataQuery {
 async fn main() {
     let state = Arc::new(AppState {
         token: load_token(),
-        default_device_id: non_empty(std::env::var("ZENTRA_DEVICE_ID").ok()),
+        default_device_id: load_default_device_id(),
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .build()
@@ -76,6 +76,22 @@ fn load_token() -> Option<String> {
         .or_else(|| non_empty(std::fs::read_to_string(KEY_FILE).ok()))
 }
 
+/// 형식이 맞지 않는 값(예: 실수로 넣은 API 키)은 `/api/status`로 새지 않도록 버린다.
+fn load_default_device_id() -> Option<String> {
+    let id = non_empty(std::env::var("ZENTRA_DEVICE_ID").ok())?;
+    if is_valid_device_id(&id) {
+        Some(id)
+    } else {
+        eprintln!("경고: ZENTRA_DEVICE_ID 형식이 올바르지 않아 무시합니다(영문·숫자·'-', 32자 이하).");
+        None
+    }
+}
+
+/// device_id는 ZENTRA URL 경로에 들어가므로 영숫자와 '-'만 허용한다.
+fn is_valid_device_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 32 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 fn non_empty(s: Option<String>) -> Option<String> {
     s.map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
 }
@@ -98,8 +114,7 @@ async fn data(State(state): State<Arc<AppState>>, Query(q): Query<DataQuery>) ->
     let Some(device_id) = non_empty(q.device_id).or_else(|| state.default_device_id.clone()) else {
         return error(StatusCode::BAD_REQUEST, "device_id(기기 ID)가 필요합니다.");
     };
-    // device_id는 경로에 들어가므로 영숫자와 '-'만 허용한다.
-    if !device_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    if !is_valid_device_id(&device_id) {
         return error(StatusCode::BAD_REQUEST, "device_id 형식이 올바르지 않습니다.");
     }
 
