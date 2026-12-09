@@ -1,6 +1,7 @@
 //! 수집한 측정값을 메모리에 보관하고 대시보드용 요약을 만든다.
 //!
-//! 최근 8일만 보관한다(재시작하면 수집기가 7일치를 다시 받는다). 장기 보관은 DB 단계에서 한다.
+//! 최근 8일만 보관한다. 장기 보관은 DB(`db.rs`)가 맡고, 재시작하면 DB에서 다시 채운다
+//! (DB가 없으면 수집기가 ZENTRA에서 7일치를 다시 받는다).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -11,7 +12,7 @@ use crate::{weather, zentra};
 
 pub type Row = HashMap<&'static str, f64>;
 
-const RETAIN_SECS: i64 = 8 * 86400;
+pub const RETAIN_SECS: i64 = 8 * 86400;
 const KST_OFFSET: i64 = 9 * 3600;
 const HOUR: i64 = 3600;
 const DAY: i64 = 86400;
@@ -78,6 +79,10 @@ impl Store {
             self.rows = self.rows.split_off(&(last - RETAIN_SECS));
         }
         n
+    }
+
+    pub fn last_ts(&self) -> Option<i64> {
+        self.rows.keys().next_back().copied()
     }
 
     pub fn summary(&self) -> Json {
@@ -358,7 +363,7 @@ mod tests {
     use super::*;
 
     fn v(m: &str, value: f64, ts: i64) -> zentra::Value {
-        zentra::Value { measurement: m.into(), value: Some(value), timestamp: ts, error_code: 0 }
+        zentra::Value { measurement: m.into(), value: Some(value), timestamp: ts, error_code: 0, unit: None, port_num: None }
     }
 
     // 2026-12-08 00:00 KST

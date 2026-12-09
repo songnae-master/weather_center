@@ -60,6 +60,7 @@
   .brand p { margin: 2px 0 0; color: var(--ink-2); font-size: 15px; }
   .updated { text-align: right; font-size: 15px; color: var(--ink-2); }
   .updated strong { color: var(--ink); }
+  .stale { display: inline-block; margin-right: 8px; padding: 1px 10px; border-radius: 999px; font-size: 14px; font-weight: 700; color: #0b0b0b; background: var(--warning); }
   .theme-btn { font: inherit; font-size: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); border-radius: 8px; padding: 4px 10px; cursor: pointer; margin-left: 8px; }
 
   /* 지금 날씨 */
@@ -159,7 +160,7 @@
     </div>
     <div class="updated">
       <div>마지막 측정 <strong id="last-time">—</strong></div>
-      <div><span id="last-ago" class="muted"></span><button class="theme-btn" id="theme-btn" type="button">어두운 화면</button></div>
+      <div><span id="stale" class="stale" hidden>데이터가 오래됨</span><span id="last-ago" class="muted"></span><button class="theme-btn" id="theme-btn" type="button">어두운 화면</button></div>
     </div>
   </header>
 
@@ -213,8 +214,7 @@
   </div>
 
   <footer>
-    데이터: METER ZENTRA Cloud (기기 <span id="device-id">—</span>) · 시각은 한국 표준시 ·
-    <a href="/test.html">API 테스트 페이지</a>
+    데이터: METER ZENTRA Cloud (기기 <span id="device-id">—</span>) · 시각은 한국 표준시
   </footer>
 </main>
 
@@ -311,6 +311,10 @@ function renderHeader() {
   $("last-time").textContent = timeOf(data.latest_ts, { month: "long", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit", hour12: false });
   const mins = Math.round((Date.now() / 1000 - data.latest_ts) / 60);
   $("last-ago").textContent = mins < 1 ? "방금 전" : mins < 90 ? `${mins}분 전` : `${Math.round(mins / 60)}시간 전`;
+  // 관측기는 1시간마다 올리므로 3시간 넘게 새 값이 없으면 수집이 멈춘 것으로 본다.
+  const stale = $("stale");
+  stale.hidden = mins <= 180;
+  stale.title = "관측기나 서버 수집이 멈췄을 수 있어요. 화면의 값은 마지막으로 받은 값이에요.";
   $("last-ago").title = "관측기는 1시간마다 한 번에 올려 보내요. 그래서 최대 1시간쯤 늦을 수 있어요.";
 }
 

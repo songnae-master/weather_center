@@ -34,6 +34,8 @@ pub struct Value {
     pub timestamp: i64,
     #[serde(default)]
     pub error_code: i64,
+    pub unit: Option<String>,
+    pub port_num: Option<i32>,
 }
 
 #[derive(Deserialize)]

@@ -15,21 +15,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Rust(axum) 서버 하나가 수집·계산·화면 제공을 모두 맡는다.
 
-- [src/collector.rs](src/collector.rs): 시작 시 ZENTRA에서 7일치(`window=7d`, `next_token` 페이지 반복)를 받고, 이후 10분마다 최근 3시간을 다시 받아 합친다. 429면 `detail`의 시각까지 기다린다. ZENTRA 요청 한도가 기기 단위라서 **화면이 ZENTRA를 직접 부르지 않고 이 수집기만 부르는 구조**를 유지해야 한다.
-- [src/store.rs](src/store.rs): 메모리에 최근 8일만 보관(재시작하면 다시 받음, DB는 아직 없음). ZENTRA 항목 이름을 내부 키로 바꾸고(`key_for`), `error_code≠0` 값은 버린다. `/api/dashboard`의 JSON(현재값, 오늘 통계, 안전 기준 판정, 24h 원자료/7d 1시간 평균 시계열, 강수 막대, 바람장미)을 여기서 만든다. 기압은 kPa→hPa로 바꿔 내보낸다.
+- [src/collector.rs](src/collector.rs): 10분마다 마지막 측정 시각부터 지금까지 + 3시간을 `window=<n>h`로 받는다(처음이면 `7d`, `next_token` 페이지 반복). DB가 있으면 시작할 때 DB에서 최근 8일을 불러온 뒤 이어 받는다(빈 구간 자동 보충). DB 저장이 실패하면 같은 구간을 다시 받는다. 429면 `detail`의 시각까지 기다린다. ZENTRA 요청 한도가 기기 단위라서 **화면이 ZENTRA를 직접 부르지 않고 이 수집기만 부르는 구조**를 유지해야 한다.
+- [src/store.rs](src/store.rs): 메모리에 최근 8일만 보관(재시작하면 DB에서, DB가 없으면 ZENTRA에서 다시 채움). ZENTRA 항목 이름을 내부 키로 바꾸고(`key_for`), `error_code≠0` 값은 버린다. `/api/dashboard`의 JSON(현재값, 오늘 통계, 안전 기준 판정, 24h 원자료/7d 1시간 평균 시계열, 강수 막대, 바람장미)을 여기서 만든다. 기압은 kPa→hPa로 바꿔 내보낸다.
 - [src/weather.rs](src/weather.rs): 기상청 정의의 체감온도(여름 5~9월은 습구온도 기반, 겨울은 바람냉각), 보퍼트 계급, 16방위, 풍향 벡터 평균.
+- [src/db.rs](src/db.rs): PostgreSQL(sqlx, `DATABASE_URL`이 있을 때만). ZENTRA 원자료를 오류 값까지 `measurements` 테이블(PK: 기기·시각·항목·포트)에 그대로 쌓고, 다시 받으면 덮어쓴다. 스키마는 [migrations/](migrations/)에 있고 시작할 때 `sqlx::migrate!`로 적용한다(컴파일 때 바이너리에 포함되므로 Dockerfile build 단계에서 복사, [build.rs](build.rs)가 SQL 변경 시 재빌드). 마이그레이션은 추가만 하고, 적용된 SQL 파일은 고치지 않는다(체크섬이 달라져 시작이 실패한다). 쿼리는 빌드 때 DB가 필요 없도록 `query!` 매크로를 쓰지 않는다. 접속은 지연 연결이라 DB가 늦게 떠도 서버·헬스체크는 먼저 뜨고, 수집기가 2분마다 재시도한다.
 - [src/zentra.rs](src/zentra.rs): v5 클라이언트. [src/main.rs](src/main.rs): 라우트와 `static/` 파일 제공(`STATIC_DIR`, 기본 `static`).
-- 화면: [static/index.html](static/index.html)이 대시보드(빌드 도구 없는 단일 HTML, 차트는 직접 그린 SVG), [static/test.html](static/test.html)이 API 테스트 페이지(`/api/devices`, `/api/data` 프록시 사용). 학교 로고는 `static/logo.png`(또는 `.svg`)에 두면 헤더에 표시되고, 없으면 숨겨진다.
+- 화면: [static/index.html](static/index.html)이 대시보드(빌드 도구 없는 단일 HTML, 차트는 직접 그린 SVG). 마지막 측정이 3시간보다 오래되면 '데이터가 오래됨' 배지를 띄운다. ZENTRA를 직접 부르는 공개 프록시(`/api/data`, `/api/devices`)와 테스트 페이지는 누구나 기기 호출 한도를 소모할 수 있어 삭제했다. 다시 만들지 않는다. 학교 로고는 `static/logo.png`(또는 `.svg`)에 두면 헤더에 표시되고, 없으면 숨겨진다.
 - 안전 기준(폭염 체감 33°C, 돌풍 14m/s, 시간당 강수 30mm, 낙뢰 10km)은 [docs/curriculum-plan.md](docs/curriculum-plan.md)의 예시 값이다. 기준의 80%부터 '주의'. 이 관측기 데이터에는 낙뢰 항목이 없어 '데이터 없음'으로 표시한다.
 - 디자인: dataviz 스킬 기준(팔레트 토큰, 2계열 차트는 파랑·주황만, 이중 y축 금지, 모든 차트에 '표로 보기', 동기화된 십자선). 중학생 대상이라 본문 17px, 설명은 쉬운 말과 교육과정 성취기준 태그로 붙인다.
-- 환경변수: `ZENTRA_API_TOKEN`(없으면 로컬 키 파일), `ZENTRA_DEVICE_ID`(없으면 첫 기기), `PORT`(기본 8080), `STATIC_DIR`.
+- 환경변수: `ZENTRA_API_TOKEN`(없으면 로컬 키 파일), `ZENTRA_DEVICE_ID`(없으면 첫 기기), `DATABASE_URL`(선택, Railway에서는 `${{Postgres.DATABASE_URL}}` 참조 변수), `PORT`(기본 8080), `STATIC_DIR`.
 
 ## ZENTRA Cloud 2.0 API (실측 확인)
 
 - 이 키는 JWT이며 **v5 API 전용**이다: 베이스 `https://api.zentracloud.io/v5`, 헤더 `Authorization: Bearer <키>`. 구 v4(`zentracloud.com/api/v4`, `Token` 헤더)는 이 키를 거부한다.
 - 기기 ID `A4102136` (ATMOS 41W). 데이터는 2026-12-08 15:00 KST부터 5분 간격.
 - `GET /v5/devices?expand=max_min_timestamp` → `devices[].data_range.{first,last}_measurement`(unix 초).
-- `GET /v5/devices/{id}/data?window=24h` 또는 `?start=...Z&end=...Z`(ISO-8601). 응답은 `values[]`가 측정 시점×항목으로 펼쳐진 평면 배열(`measurement`, `unit`, `value`, `timestamp`, `datetime`, `error_code`, `port_num`)이고, `pagination.next_token`/`next_url`로 다음 페이지를 받는다. `start`/`end` 조회 시 `end`가 반영되지 않는 것처럼 보였다(재확인 필요).
+- `GET /v5/devices/{id}/data?window=24h` 또는 `?start=...Z&end=...Z`(ISO-8601). 응답은 `values[]`가 측정 시점×항목으로 펼쳐진 평면 배열(`measurement`, `unit`, `value`, `timestamp`, `datetime`, `error_code`, `port_num`)이고, `pagination.next_token`/`next_url`로 다음 페이지를 받는다. `start`도 무시된다(2026-12-09 `start=2026-12-09T00:00:00Z`만 주고 요청했는데 첫 측정부터 반환됨). 구간은 `window`(예: `4h`, `7d`)로 정한다. 응답은 최신 측정이 먼저 온다.
 - 측정 항목에 낙뢰(Lightning)는 없다. 기온·최고/최저기온·이슬점·상대습도·수증기압·VPD·기압·풍속·풍향·돌풍·강수·최대강수강도·일사·기준증발산·배터리·신호 등.
 - 요청 제한: 엔드포인트별 약 5회 연속 후 분당 1회씩 회복. `/data`는 **기기 단위**라 같은 기기를 읽는 모든 클라이언트가 예산을 공유한다. 429 응답의 `detail`에 다음 허용 시각(unix 초)이 들어 있고 `Retry-After` 헤더는 없다.
 
@@ -40,11 +41,16 @@ Rust(axum) 서버 하나가 수집·계산·화면 제공을 모두 맡는다.
 ```bash
 # 테스트 (target/에 캐시)
 docker run --rm --user "$(id -u):$(id -g)" -e CARGO_HOME=/app/target/cargo-home -v "$PWD":/app -w /app rust:1-slim cargo test
+# DB 통합 테스트까지(#[ignore] 테스트 포함, 아래 PostgreSQL 컨테이너가 떠 있어야 한다)
+docker run --rm --network wc-net --user "$(id -u):$(id -g)" -e CARGO_HOME=/app/target/cargo-home -e DATABASE_URL=postgres://postgres:dev@wc-pg:5432/weather -v "$PWD":/app -w /app rust:1-slim cargo test -- --include-ignored
 # 테스트 하나만
 docker run --rm --user "$(id -u):$(id -g)" -e CARGO_HOME=/app/target/cargo-home -v "$PWD":/app -w /app rust:1-slim cargo test store::tests::today_sums_precip_and_solar
 # 로컬 실행 (static/을 마운트하면 HTML 수정이 새로고침만으로 반영된다)
 docker build -t weather-center-test .
-docker run --rm -p 8080:8080 -v "$PWD/static":/app/static:ro -e ZENTRA_API_TOKEN="$(tr -d '[:space:]' < API_key_Zentracloud.txt)" -e ZENTRA_DEVICE_ID=A4102136 weather-center-test
+docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/static":/app/static:ro -e ZENTRA_API_TOKEN="$(tr -d '[:space:]' < API_key_Zentracloud.txt)" -e ZENTRA_DEVICE_ID=A4102136 weather-center-test
+# PostgreSQL까지 붙여 로컬 실행 (8080·8090은 다른 서비스가 쓰고 있을 수 있다)
+docker network create wc-net && docker run -d --name wc-pg --network wc-net -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=weather postgres:16-alpine
+docker run --rm --network wc-net -p 127.0.0.1:18090:8080 -e DATABASE_URL=postgres://postgres:dev@wc-pg:5432/weather -e ZENTRA_API_TOKEN="$(tr -d '[:space:]' < API_key_Zentracloud.txt)" -e ZENTRA_DEVICE_ID=A4102136 weather-center-test
 # 화면 확인 (headless Chrome)
 google-chrome --headless=new --no-sandbox --hide-scrollbars --virtual-time-budget=8000 --window-size=1280,3400 --screenshot=$TMPDIR/shot.png http://localhost:8080/
 ```
