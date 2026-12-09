@@ -27,7 +27,8 @@ use axum::{
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::RwLock;
-use tower_http::services::ServeDir;
+use axum::http::HeaderValue;
+use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 use store::{Range, Store};
 
@@ -73,6 +74,7 @@ async fn main() {
         .route("/api/dashboard", get(dashboard))
         .fallback_service(ServeDir::new(static_dir))
         .with_state(state);
+    let app = with_security_headers(app);
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
@@ -80,6 +82,33 @@ async fn main() {
         .expect("포트 바인딩 실패");
     println!("listening on :{port}");
     axum::serve(listener, app).await.expect("서버 오류");
+}
+
+/// 외부 자원 없이 같은 출처만 허용한다(글꼴도 직접 제공). 인라인 스크립트·스타일 금지.
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; \
+connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+/// 정적 파일·404·오류 응답까지 모든 응답에 보안 헤더를 붙인다(라우터 전체를 감싸는 레이어).
+/// `CSP_REPORT_ONLY=1`이면 CSP를 차단 없이 보고만 한다(새 화면을 처음 배포할 때 확인용).
+fn with_security_headers(app: Router) -> Router {
+    let csp_header = if std::env::var("CSP_REPORT_ONLY").as_deref() == Ok("1") {
+        header::CONTENT_SECURITY_POLICY_REPORT_ONLY
+    } else {
+        header::CONTENT_SECURITY_POLICY
+    };
+    let headers = [
+        (csp_header, CSP),
+        // up.railway.app 하위 도메인이라 includeSubDomains·preload는 넣지 않는다.
+        (header::STRICT_TRANSPORT_SECURITY, "max-age=31536000"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "same-origin"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+        (header::HeaderName::from_static("permissions-policy"), "camera=(), microphone=(), geolocation=(), payment=()"),
+        (header::HeaderName::from_static("cross-origin-opener-policy"), "same-origin"),
+    ];
+    headers.into_iter().fold(app, |app, (name, value)| {
+        app.layer(SetResponseHeaderLayer::if_not_present(name, HeaderValue::from_static(value)))
+    })
 }
 
 fn load_token() -> Option<String> {
