@@ -2,21 +2,25 @@
 // 공개 월간 기상 리포트. 게시된 달만 보인다. common.js 다음에 읽는다.
 let report = null;
 
+const SAMPLE = "sample";
+
 async function loadList() {
   const msg = $("report-msg");
-  let list;
+  let list = [];
   try {
     ({ reports: list } = await api("/api/reports"));
   } catch (err) {
-    return say(msg, err.message, "error");
+    say(msg, err.message, "error");
   }
-  if (!list.length) return say(msg, "아직 게시된 리포트가 없어요. 한 달이 지나면 기상 동아리와 선생님이 리포트를 올려요.");
   const want = new URLSearchParams(location.search).get("m");
-  const month = list.some((r) => r.month === want) ? want : list[0].month;
-  $("months").replaceChildren(...list.map((r) => el("li", {},
-    el("a", { href: "?m=" + r.month, "aria-current": r.month === month ? "page" : null, text: monthLabel(r.month) }))));
+  // 게시된 리포트가 없거나 예시를 고르면 가상 데이터로 만든 예시 리포트를 보여 준다.
+  const month = list.some((r) => r.month === want) ? want : want === SAMPLE || !list.length ? SAMPLE : list[0].month;
+  $("months").replaceChildren(
+    ...list.map((r) => el("li", {}, el("a", { href: "?m=" + r.month, "aria-current": r.month === month ? "page" : null, text: monthLabel(r.month) }))),
+    el("li", {}, el("a", { href: "?m=" + SAMPLE, "aria-current": month === SAMPLE ? "page" : null, text: "예시 리포트 (가상 데이터)" })));
+  if (month === SAMPLE && !list.length) say(msg, "아직 게시된 리포트가 없어요. 한 달이 지나면 기상 동아리와 선생님이 리포트를 올려요. 아래는 어떻게 보이는지 보여 주는 예시예요.");
   try {
-    report = await api("/api/reports/" + encodeURIComponent(month));
+    report = await api(month === SAMPLE ? "/reports/sample.json" : "/api/reports/" + encodeURIComponent(month));
     render();
   } catch (err) {
     say(msg, err.message, "error");
@@ -29,7 +33,8 @@ const dayNo = (date) => Number(date.slice(8));
 function render() {
   const R = report, S = R.stats;
   $("report").hidden = false;
-  $("r-title").textContent = monthLabel(R.month) + (R.complete ? "" : " (진행 중)");
+  $("r-sample").hidden = !R.sample;
+  $("r-title").textContent = R.sample ? `예시: ${monthLabel(R.month)} (가상 데이터)` : monthLabel(R.month) + (R.complete ? "" : " (진행 중)");
   $("r-lines").replaceChildren(...R.draft.map((t) => el("li", { text: t })));
   $("r-comment").hidden = !R.comment;
   $("r-comment").textContent = R.comment;

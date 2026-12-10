@@ -249,3 +249,6 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 /* 카드 안 fieldset의 legend를 테두리 위가 아니라 카드 안에 둔다. */
 fieldset.card > legend { float: left; width: 100%; padding: 0; }
 fieldset.card > legend + * { clear: both; }
+/* 예시(가상 데이터) 리포트 표시: 인쇄해도 남도록 no-print를 붙이지 않는다. */
+.sample-note { margin: 16px 0 0; padding: 12px 16px; border-radius: 10px; border: 2px dashed var(--warning); background: color-mix(in srgb, var(--warning) 10%, var(--surface)); font-size: 16px; }
+.stat .v { overflow-wrap: normal; }
