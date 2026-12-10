@@ -460,7 +460,7 @@ pub async fn join(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b
     let db = state.db()?;
     let ip = auth::client_ip(&headers);
     let (ip_key, ok_key) = (format!("join-ip:{ip}"), format!("join-ok:{ip}"));
-    if let Some(secs) = [ip_key.as_str(), "join:*", ok_key.as_str()].iter().find_map(|k| state.limiter.blocked(k)) {
+    if let Some(secs) = [ip_key.as_str(), ok_key.as_str()].iter().find_map(|k| state.limiter.blocked(k)) {
         return Err(ApiError::too_many(secs));
     }
     if !(1..=8).contains(&body.group_no) || body.student_no.is_some_and(|n| !(1..=40).contains(&n)) {
@@ -479,7 +479,6 @@ pub async fn join(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(b
             .await?;
     let Some((class_id, title)) = class else {
         state.limiter.record(&ip_key, auth::JOIN_IP);
-        state.limiter.record("join:*", auth::JOIN_ALL);
         return Err(bad_code());
     };
     state.limiter.record(&ok_key, auth::JOIN_OK_IP);

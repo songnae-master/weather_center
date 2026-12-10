@@ -355,23 +355,29 @@ pub async fn teacher_save(
     let status = if body.status == ReportStatus::Published { "published" } else { "draft" };
     let db = state.db()?;
     // 학교 이름으로 공개되는 글이라 게시·게시 내리기·게시된 글 고치기는 관리자만 한다. 교사는 초안을 쓴다.
-    let current: Option<String> = sqlx::query_scalar("SELECT status FROM reports WHERE month = $1").bind(&month).fetch_optional(db).await?;
-    if !t.admin && (status == "published" || current.as_deref() == Some("published")) {
+    // 이미 게시된 글인지는 쓰는 문장 안에서 확인한다(확인과 쓰기 사이에 게시되는 경우를 막는다).
+    if !t.admin && status == "published" {
         return Err(ApiError::forbidden("게시는 관리자만 할 수 있습니다. 초안으로 저장하고 관리자에게 알려 주세요."));
     }
-    sqlx::query(
+    let written = sqlx::query(
         "INSERT INTO reports (month, comment, status, published_at, updated_by, updated_at)
          VALUES ($1, $2, $3, CASE WHEN $3 = 'published' THEN now() END, $4, now())
          ON CONFLICT (month) DO UPDATE SET comment = EXCLUDED.comment, status = EXCLUDED.status,
              published_at = CASE WHEN EXCLUDED.status = 'published' THEN coalesce(reports.published_at, now()) END,
-             updated_by = EXCLUDED.updated_by, updated_at = now()",
+             updated_by = EXCLUDED.updated_by, updated_at = now()
+         WHERE $5 OR reports.status <> 'published'",
     )
     .bind(&month)
     .bind(comment)
     .bind(status)
     .bind(t.id)
+    .bind(t.admin)
     .execute(db)
-    .await?;
+    .await?
+    .rows_affected();
+    if written == 0 {
+        return Err(ApiError::forbidden("게시된 리포트는 관리자만 고칠 수 있습니다."));
+    }
     auth::audit(db, t.id, &format!("report.{status}"), &month).await;
     Ok(Json(json!({ "ok": true, "status": status })))
 }

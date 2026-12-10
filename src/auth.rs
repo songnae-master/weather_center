@@ -290,6 +290,15 @@ pub fn client_ip(h: &HeaderMap) -> String {
         .unwrap_or_else(|| "direct".into())
 }
 
+/// 임시 진단: 배포 환경의 프록시 헤더 구조를 IP 값 없이(해시 앞 4자리) 로그로 남긴다. 확인 뒤 삭제한다.
+pub fn diag_proxy_headers(h: &HeaderMap) {
+    let short = |v: &str| Sha256::digest(v.trim().as_bytes()).iter().take(2).map(|b| format!("{b:02x}")).collect::<String>();
+    let xff: Vec<String> = h.get("x-forwarded-for").and_then(|v| v.to_str().ok()).map(|v| v.split(',').map(short).collect()).unwrap_or_default();
+    let real = h.get("x-real-ip").and_then(|v| v.to_str().ok()).map(short);
+    let names: Vec<&str> = h.keys().map(|k| k.as_str()).filter(|k| k.starts_with("x-") || k.contains("forward") || k.contains("client")).collect();
+    eprintln!("진단(프록시 헤더): xff={xff:?} x-real-ip={real:?} 헤더={names:?}");
+}
+
 /* ---------- 요청 제한 (메모리, 인스턴스 1개 전제) ---------- */
 
 #[derive(Clone, Copy)]
@@ -304,9 +313,9 @@ pub struct Rule {
 /// 로그인은 (이메일, IP)별로 잠근다. 이메일만으로 잠그면 남이 일부러 틀려서 그 교사를 계속 막을 수 있다.
 pub const LOGIN_EMAIL: Rule = Rule { limit: 5, window: Duration::from_secs(3600), backoff: true };
 pub const LOGIN_IP: Rule = Rule { limit: 100, window: Duration::from_secs(900), backoff: false };
-/// 수업코드는 31⁸가지라 넉넉하게 둬도 추측할 수 없다. 형식이 틀린 코드는 세지 않는다.
+/// 수업코드는 31⁸가지라 IP별 한도만으로 추측할 수 없다. 전체 한도는 두지 않는다(남이 학교 전체 입장을 막지 못하게).
+/// 형식이 틀린 코드는 세지 않는다.
 pub const JOIN_IP: Rule = Rule { limit: 100, window: Duration::from_secs(600), backoff: false };
-pub const JOIN_ALL: Rule = Rule { limit: 5000, window: Duration::from_secs(600), backoff: false };
 /// 입장 성공(새 학생 세션)도 IP별로 센다. 한 반 40명이 몇 번 다시 들어와도 넉넉한 값
 pub const JOIN_OK_IP: Rule = Rule { limit: 600, window: Duration::from_secs(600), backoff: false };
 /// 제출은 성공도 센다. 다시 입장해도 초기화되지 않도록 (수업, 모둠) 단위다.

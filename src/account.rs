@@ -30,6 +30,7 @@ pub async fn login(State(state): State<Arc<AppState>>, headers: HeaderMap, Json(
     if email.len() > 254 || body.password.len() > auth::MAX_PASSWORD * 4 {
         return Err(ApiError::bad("이메일 또는 비밀번호가 너무 깁니다."));
     }
+    auth::diag_proxy_headers(&headers);
     let ip = auth::client_ip(&headers);
     let (email_key, ip_key) = (format!("login:{email}:{ip}"), format!("login-ip:{ip}"));
     if let Some(secs) = state.limiter.blocked(&email_key).or_else(|| state.limiter.blocked(&ip_key)) {
