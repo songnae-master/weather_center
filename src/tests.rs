@@ -297,7 +297,7 @@ async fn login_failures_lock_the_email(pool: PgPool) {
         .uri("/api/auth/login")
         .header(header::ORIGIN, ORIGIN)
         .header(header::CONTENT_TYPE, "application/json")
-        .header("x-forwarded-for", "203.0.113.7")
+        .header("x-real-ip", "203.0.113.7")
         .body(Body::from(json!({ "email": "a@school.kr", "password": PW }).to_string()))
         .unwrap();
     assert_eq!(send(&app, req).await.status, StatusCode::OK);

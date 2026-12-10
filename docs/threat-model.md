@@ -65,7 +65,7 @@ Railway에서 도는 Rust(axum) 서버 한 개와 Railway PostgreSQL 한 개로 
 
 ## 신뢰 경계와 가정
 
-- Railway 엣지가 TLS를 끝내고 `X-Forwarded-For` 맨 오른쪽에 실제 접속 IP를 붙인다고 가정한다. 배포 뒤 실제 헤더로 확인한다.
+- Railway 엣지가 TLS를 끝내고, 클라이언트가 보낸 `X-Real-IP`·`X-Forwarded-For`를 버린 뒤 `X-Real-IP`에 실제 접속 IP를 넣는다(배포 환경에서 위조 시험으로 확인). `X-Forwarded-For`의 맨 뒤는 Railway 내부 홉이라 쓰지 않는다.
 - 서버 인스턴스는 하나다. 요청 제한 카운터는 메모리에 있어서 재시작하면 초기화된다.
 - Railway 프로젝트 접근 권한이 있는 사람은 모든 것을 할 수 있다(변수·DB). 이 권한은 담당 교사만 갖는다.
 - `*.up.railway.app` 하위 도메인이라 HSTS에 `includeSubDomains`를 넣지 않는다.

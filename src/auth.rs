@@ -280,23 +280,22 @@ fn is_json(h: &HeaderMap) -> bool {
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
 }
 
-/// Railway 엣지가 `X-Forwarded-For` 맨 뒤에 붙인 접속 IP. 앞부분은 클라이언트가 위조할 수 있다.
+/// 요청 제한용 접속 IP. Railway 엣지는 클라이언트가 보낸 `X-Real-IP`·`X-Forwarded-For`를 버리고
+/// `X-Real-IP`에 실제 접속 IP를 넣는다(2026-12-10 배포 환경에서 위조 시험으로 확인).
+/// `X-Forwarded-For`의 맨 뒤는 요청마다 바뀌는 Railway 내부 홉이라 쓰지 않는다.
+/// IPv6는 한 가입자가 /64를 통째로 받으므로 앞 64비트로 묶는다.
 pub fn client_ip(h: &HeaderMap) -> String {
-    h.get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.rsplit(',').next())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "direct".into())
-}
-
-/// 임시 진단: 배포 환경의 프록시 헤더 구조를 IP 값 없이(해시 앞 4자리) 로그로 남긴다. 확인 뒤 삭제한다.
-pub fn diag_proxy_headers(h: &HeaderMap) {
-    let short = |v: &str| Sha256::digest(v.trim().as_bytes()).iter().take(2).map(|b| format!("{b:02x}")).collect::<String>();
-    let xff: Vec<String> = h.get("x-forwarded-for").and_then(|v| v.to_str().ok()).map(|v| v.split(',').map(short).collect()).unwrap_or_default();
-    let real = h.get("x-real-ip").and_then(|v| v.to_str().ok()).map(short);
-    let names: Vec<&str> = h.keys().map(|k| k.as_str()).filter(|k| k.starts_with("x-") || k.contains("forward") || k.contains("client")).collect();
-    eprintln!("진단(프록시 헤더): xff={xff:?} x-real-ip={real:?} 헤더={names:?}");
+    let Some(raw) = h.get("x-real-ip").and_then(|v| v.to_str().ok()).map(str::trim).filter(|s| !s.is_empty()) else {
+        return "direct".into();
+    };
+    match raw.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) => {
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+        Ok(ip) => ip.to_string(),
+        Err(_) => "invalid".into(),
+    }
 }
 
 /* ---------- 요청 제한 (메모리, 인스턴스 1개 전제) ---------- */
@@ -544,11 +543,18 @@ mod tests {
     }
 
     #[test]
-    fn client_ip_uses_rightmost() {
+    fn client_ip_uses_real_ip_header() {
         let mut h = HeaderMap::new();
         assert_eq!(client_ip(&h), "direct");
-        h.insert("x-forwarded-for", "1.2.3.4, 203.0.113.9".parse().unwrap());
+        // X-Forwarded-For는 쓰지 않는다.
+        h.insert("x-forwarded-for", "1.2.3.4, 10.0.0.1".parse().unwrap());
+        assert_eq!(client_ip(&h), "direct");
+        h.insert("x-real-ip", "203.0.113.9".parse().unwrap());
         assert_eq!(client_ip(&h), "203.0.113.9");
+        h.insert("x-real-ip", "2001:db8:1:2:aaaa::1".parse().unwrap());
+        assert_eq!(client_ip(&h), "2001:db8:1:2::/64");
+        h.insert("x-real-ip", "not-an-ip".parse().unwrap());
+        assert_eq!(client_ip(&h), "invalid");
     }
 
     #[test]
