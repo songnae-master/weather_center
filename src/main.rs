@@ -86,11 +86,14 @@ async fn main() {
     if db.is_none() {
         eprintln!("안내: DATABASE_URL이 없어 수집한 데이터를 메모리에만 보관합니다.");
     }
+    // Railway가 붙여 준 서비스 자체 도메인(`RAILWAY_PUBLIC_DOMAIN`)도 같은 사이트이므로 함께 허용한다.
+    let railway_origin = non_empty(std::env::var("RAILWAY_PUBLIC_DOMAIN").ok()).map(|d| format!("https://{d}"));
     let origins: Vec<String> = std::env::var("PUBLIC_ORIGIN")
         .unwrap_or_default()
         .split(',')
         .map(|o| o.trim().trim_end_matches('/').to_string())
         .filter(|o| !o.is_empty())
+        .chain(railway_origin)
         .collect();
     if origins.is_empty() {
         eprintln!("안내: PUBLIC_ORIGIN이 없어 요청의 Host로 출처를 확인합니다. 배포 환경에서는 설정해 주세요.");

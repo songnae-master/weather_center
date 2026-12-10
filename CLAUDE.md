@@ -31,7 +31,7 @@ Rust(axum) 서버 하나가 수집·계산·화면 제공을 모두 맡는다.
 - 보안 헤더: [src/main.rs](src/main.rs)의 `with_security_headers`가 모든 응답(404 포함)에 CSP(`self`만, 인라인 스크립트·스타일 금지)·HSTS·nosniff 등을 붙인다. **HTML에 `<script>` 본문, `style=""` 속성, 외부 CDN을 쓰지 않는다**(JS에서 `el.style.x = ...` 대입은 허용된다). `CSP_REPORT_ONLY=1`이면 CSP를 보고 전용으로 바꾼다. 마지막 측정이 3시간보다 오래되면 '데이터가 오래됨' 배지를 띄운다. ZENTRA를 직접 부르는 공개 프록시(`/api/data`, `/api/devices`)와 테스트 페이지는 누구나 기기 호출 한도를 소모할 수 있어 삭제했다. 다시 만들지 않는다. 학교 로고는 `static/logo.png`(또는 `.svg`)에 두면 헤더에 표시되고, 없으면 숨겨진다.
 - 안전 기준(폭염 체감 33°C, 돌풍 14m/s, 시간당 강수 30mm, 낙뢰 10km)은 [docs/curriculum-plan.md](docs/curriculum-plan.md)의 예시 값이다. 기준의 80%부터 '주의'. 이 관측기 데이터에는 낙뢰 항목이 없어 '데이터 없음'으로 표시한다.
 - 디자인: dataviz 스킬 기준(팔레트 토큰, 2계열 차트는 파랑·주황만, 이중 y축 금지, 모든 차트에 '표로 보기', 동기화된 십자선). 중학생 대상이라 본문 17px, 설명은 쉬운 말과 교육과정 성취기준 태그로 붙인다.
-- 환경변수: `ZENTRA_API_TOKEN`(없으면 로컬 키 파일), `ZENTRA_DEVICE_ID`(없으면 첫 기기), `DATABASE_URL`(선택, Railway에서는 `${{Postgres.DATABASE_URL}}` 참조 변수), `PORT`(기본 8080), `STATIC_DIR`, `PUBLIC_ORIGIN`(쉼표로 여러 개), `ADMIN_EMAIL`·`ADMIN_BOOTSTRAP_PASSWORD`(sealed)·`ADMIN_RESET`, `DATA_RETENTION_DAYS`.
+- 환경변수: `ZENTRA_API_TOKEN`(없으면 로컬 키 파일), `ZENTRA_DEVICE_ID`(없으면 첫 기기), `DATABASE_URL`(선택, Railway에서는 `${{Postgres.DATABASE_URL}}` 참조 변수), `PORT`(기본 8080), `STATIC_DIR`, `PUBLIC_ORIGIN`(쉼표로 여러 개, Railway 자체 도메인 `RAILWAY_PUBLIC_DOMAIN`은 자동 허용), `ADMIN_EMAIL`·`ADMIN_BOOTSTRAP_PASSWORD`(sealed)·`ADMIN_RESET`, `DATA_RETENTION_DAYS`.
 - Railway 리전은 싱가포르(asia-southeast1)다. 처리방침([static/privacy.html](static/privacy.html))에 국외 보관을 적었다.
 
 ## ZENTRA Cloud 2.0 API (실측 확인)
