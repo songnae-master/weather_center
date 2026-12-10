@@ -49,6 +49,24 @@ pub async fn load_since(pool: &PgPool, device_id: &str, since: i64) -> Result<Ve
         .collect())
 }
 
+/// `[from, to)` 구간의 정상 측정값(`error_code=0`). 리포트·일지 통계용
+pub async fn load_range(pool: &PgPool, device_id: &str, from: i64, to: i64) -> Result<Vec<Value>, sqlx::Error> {
+    let rows: Vec<(String, Option<f64>, i64)> = sqlx::query_as(
+        "SELECT measurement, value, extract(epoch FROM measured_at)::bigint
+         FROM measurements
+         WHERE device_id = $1 AND measured_at >= to_timestamp($2) AND measured_at < to_timestamp($3) AND error_code = 0",
+    )
+    .bind(device_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(measurement, value, timestamp)| Value { measurement, value, timestamp, error_code: 0, unit: None, port_num: None })
+        .collect())
+}
+
 /// 한 페이지를 한 문장으로 넣는다. 페이지 안의 중복 키는 마지막 값만 남긴다
 /// (ON CONFLICT DO UPDATE는 같은 행을 두 번 고칠 수 없다).
 pub async fn save(pool: &PgPool, device_id: &str, values: &[Value]) -> Result<(), sqlx::Error> {

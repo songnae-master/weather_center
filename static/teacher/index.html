@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>교사 화면 · 송내중앙중 기상관측소</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main>
+  <header class="page-head">
+    <div class="brand">
+      <img id="logo" src="/logo.png" alt="송내중앙중학교 로고" hidden>
+      <div>
+        <h1>교사 화면</h1>
+        <p id="who">수업 관리, 월간 리포트, 장비 점검</p>
+      </div>
+    </div>
+    <nav class="site-nav" aria-label="사이트">
+      <a href="/">대시보드</a><a href="/reports/">기상 리포트</a><a href="/learn/">배움터</a><a href="/teacher/">교사</a>
+    </nav>
+    <button class="theme-btn" id="theme-btn" type="button">어두운 화면</button>
+  </header>
+
+  <!-- 로그인 -->
+  <section id="login-view" class="narrow" hidden>
+    <h2>로그인</h2>
+    <p class="lead">관리자가 만들어 준 계정으로 들어와요.</p>
+    <form id="login-form" class="card form" novalidate>
+      <label class="field"><span>이메일</span><input type="email" id="login-email" autocomplete="username" required></label>
+      <label class="field"><span>비밀번호</span><input type="password" id="login-pw" autocomplete="current-password" required></label>
+      <div class="actions"><button class="btn" type="submit">로그인</button></div>
+      <p id="login-msg" class="msg" hidden role="status"></p>
+    </form>
+  </section>
+
+  <!-- 비밀번호 바꾸기 -->
+  <section id="pw-view" class="narrow" hidden>
+    <h2>비밀번호 바꾸기</h2>
+    <p class="lead" id="pw-lead">임시 비밀번호로 들어왔어요. 계속하려면 새 비밀번호를 정해 주세요.</p>
+    <form id="pw-form" class="card form" novalidate>
+      <label class="field"><span>지금 비밀번호</span><input type="password" id="pw-current" autocomplete="current-password" required></label>
+      <label class="field"><span>새 비밀번호 <small>(10자 이상)</small></span><input type="password" id="pw-new" autocomplete="new-password" minlength="10" required></label>
+      <label class="field"><span>새 비밀번호 확인</span><input type="password" id="pw-new2" autocomplete="new-password" minlength="10" required></label>
+      <div class="actions"><button class="btn" type="submit">비밀번호 바꾸기</button><button class="btn quiet" type="button" id="pw-cancel" hidden>취소</button></div>
+      <p id="pw-msg" class="msg" hidden role="status"></p>
+    </form>
+  </section>
+
+  <!-- 로그인한 뒤 -->
+  <section id="app-view" hidden>
+    <nav class="tabs" aria-label="교사 메뉴" id="tabs">
+      <a href="#classes">수업</a><a href="#reports">월간 리포트</a><a href="#equipment">장비 점검</a><a href="#admin" id="tab-admin" hidden>계정 관리</a>
+      <span class="actions tab-tools"><button class="btn quiet small" id="pw-open" type="button">비밀번호 바꾸기</button><button class="btn quiet small" id="logout-btn" type="button">로그아웃</button></span>
+    </nav>
+    <div id="panel"></div>
+  </section>
+
+  <footer>교사 화면의 열람·내보내기·삭제는 기록으로 남아요. · <a href="/privacy.html">개인정보 처리방침</a></footer>
+</main>
+<script src="/assets/common.js"></script>
+<script src="/assets/icons.js"></script>
+<script src="/assets/teacher.js"></script>
+</body>
+</html>

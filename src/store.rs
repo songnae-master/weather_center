@@ -20,7 +20,7 @@ const DAY: i64 = 86400;
 const MAX_STEP_SECS: i64 = 900;
 
 /// ZENTRA 측정 항목 이름 → 내부 키. 여기 없는 항목(EC, Drop Counts 등)은 버린다.
-fn key_for(measurement: &str) -> Option<&'static str> {
+pub fn key_for(measurement: &str) -> Option<&'static str> {
     Some(match measurement {
         "Air Temperature" => "air_temp",
         "Max Air Temperature" => "max_air_temp",

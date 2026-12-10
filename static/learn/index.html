@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>꼬마 기상관측소 배움터</title>
+<meta name="description" content="수업코드로 들어와 우리 학교 관측값으로 날씨 일지를 쓰고 내일 날씨를 예보해요.">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main class="narrow">
+  <header class="page-head">
+    <div class="brand">
+      <img id="logo" src="/logo.png" alt="송내중앙중학교 로고" hidden>
+      <div>
+        <h1>꼬마 기상관측소</h1>
+        <p>옥상 관측기 값으로 날씨 일지를 쓰고, 내일 날씨를 예보해요</p>
+      </div>
+    </div>
+    <nav class="site-nav" aria-label="사이트">
+      <a href="/">대시보드</a><a href="/reports/">기상 리포트</a><a href="/learn/">배움터</a><a href="/teacher/">교사</a>
+    </nav>
+    <button class="theme-btn" id="theme-btn" type="button">어두운 화면</button>
+  </header>
+
+  <section id="join-view" hidden>
+    <h2>수업에 들어가기</h2>
+    <p class="lead">선생님이 알려 준 8자리 수업코드와 우리 모둠 번호를 골라 주세요.</p>
+    <form id="join-form" class="card form" novalidate>
+      <label class="field"><span>수업코드</span>
+        <input type="text" id="join-code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required placeholder="예: K7M2Q9RX">
+      </label>
+      <div class="row">
+        <label class="field"><span>모둠</span><select id="join-group" required></select></label>
+        <label class="field"><span>번호 <small>(선생님이 정하면)</small></span><select id="join-no"></select></label>
+      </div>
+      <p class="privacy-note">이름이나 전화번호는 어디에도 쓰지 않아요. 모둠과 번호만으로 참여해요.</p>
+      <div class="actions"><button class="btn" type="submit">들어가기</button></div>
+      <p id="join-msg" class="msg" hidden role="status"></p>
+    </form>
+  </section>
+
+  <section id="journal-view" hidden>
+    <div class="entry-head">
+      <h2 id="who">—</h2>
+      <button class="btn quiet small" id="leave-btn" type="button">나가기</button>
+    </div>
+
+    <form id="journal-form" class="form" novalidate>
+      <div class="card stack">
+        <label class="field"><span>관측한 날</span>
+          <select id="j-date"></select>
+          <small>오늘부터 일주일 전까지 고를 수 있어요.</small>
+        </label>
+        <div>
+          <h3 class="field-title">관측기가 잰 그날 날씨</h3>
+          <dl class="facts" id="facts"></dl>
+          <p class="hint" id="facts-note"></p>
+        </div>
+      </div>
+
+      <fieldset class="card stack">
+        <legend>하늘은 어땠나요?</legend>
+        <div class="choices" id="sky-choices"></div>
+      </fieldset>
+
+      <fieldset class="card stack">
+        <legend>어떤 구름이 보였나요?</legend>
+        <div class="choices" id="cloud-choices"></div>
+        <label class="field"><span>구름 모양 설명 <small>(200자까지)</small></span>
+          <input type="text" id="j-cloud-note" maxlength="200" placeholder="예: 솜사탕처럼 뭉친 구름이 남쪽에 많았다">
+        </label>
+      </fieldset>
+
+      <div class="card stack">
+        <label class="field"><span>관찰한 것 <small>(500자까지)</small></span>
+          <textarea id="j-observation" maxlength="500" placeholder="바람, 햇빛, 몸으로 느낀 날씨, 관측값과 비교해 본 것을 적어요."></textarea>
+        </label>
+        <p class="privacy-note">이름이나 연락처는 쓰지 마세요.</p>
+      </div>
+
+      <fieldset class="card stack">
+        <legend id="fc-legend">다음 날 날씨 예보</legend>
+        <p class="hint">오늘 관측값과 기압 변화, 기상청 일기도를 보고 다음 날을 예상해 보세요. 다음 날이 지나면 관측기 값과 비교해 채점해요.</p>
+        <div class="choices" id="fc-choices"></div>
+        <label class="field"><span>예상 최고기온(°C)</span>
+          <input type="number" id="j-fc-temp" step="0.5" min="-30" max="45" inputmode="decimal" required>
+          <small>실제 최고기온과 2°C 안으로 차이 나면 맞힌 거예요.</small>
+        </label>
+      </fieldset>
+
+      <div class="actions"><button class="btn" type="submit">일지 제출하기</button></div>
+      <p id="journal-msg" class="msg" hidden role="status"></p>
+    </form>
+
+    <h2>우리 모둠 일지</h2>
+    <p class="lead">예보는 다음 날이 지나야 채점돼요. 비는 0.5mm 넘게 내리면 '비 온 날'로 봐요.</p>
+    <div id="entries" class="entries"></div>
+
+    <details class="explain card">
+      <summary>이 활동은 무엇을 배우나요?</summary>
+      <p>자유학기 주제선택 '꼬마 기상관측소' 활동이에요. 눈으로 본 하늘과 관측기 숫자를 나란히 놓고 비교하며 날씨를 읽는 눈을 키워요. 예보를 하고 실제와 비교하면서 기상 예보관이 하는 일을 체험해요.</p>
+      <p><span class="tag">자유학기 주제선택</span><span class="tag">진로탐색: 기상·기후 직업</span><span class="tag">[9과17-03]</span><span class="tag">[9과17-04]</span></p>
+    </details>
+  </section>
+
+  <footer>시각은 한국 표준시 · <a href="/privacy.html">개인정보 처리방침</a></footer>
+</main>
+<script src="/assets/common.js"></script>
+<script src="/assets/icons.js"></script>
+<script src="/assets/learn.js"></script>
+</body>
+</html>

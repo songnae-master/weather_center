@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>우리 학교 기상 리포트</title>
+<meta name="description" content="송내중앙중학교 옥상 관측기로 만든 월간 기상 리포트">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main>
+  <header class="page-head">
+    <div class="brand">
+      <img id="logo" src="/logo.png" alt="송내중앙중학교 로고" hidden>
+      <div>
+        <h1>우리 학교 기상 리포트</h1>
+        <p>옥상 관측기 자료로 한 달 날씨를 정리해요</p>
+      </div>
+    </div>
+    <nav class="site-nav" aria-label="사이트">
+      <a href="/">대시보드</a><a href="/reports/">기상 리포트</a><a href="/learn/">배움터</a><a href="/teacher/">교사</a>
+    </nav>
+    <button class="theme-btn" id="theme-btn" type="button">어두운 화면</button>
+  </header>
+
+  <nav aria-label="달 고르기" class="no-print"><ul class="month-list" id="months"></ul></nav>
+  <p id="report-msg" class="msg" hidden></p>
+
+  <article id="report" hidden>
+    <h2 id="r-title"></h2>
+    <ul class="report-lines" id="r-lines"></ul>
+    <blockquote class="comment" id="r-comment" hidden></blockquote>
+
+    <h2>숫자로 보는 한 달</h2>
+    <div class="stat-row" id="r-stats"></div>
+
+    <h2>날마다 최고·최저 기온</h2>
+    <section class="card chart" id="c-temp"></section>
+    <h2>날마다 내린 비·눈</h2>
+    <section class="card chart" id="c-rain"></section>
+
+    <details class="explain card no-print">
+      <summary>이 리포트는 어떻게 만들었나요?</summary>
+      <p>옥상 2m 높이 관측기(METER ATMOS 41W)가 5분마다 잰 값에서 오류 값을 빼고 날짜별로 계산했어요. '비 온 날'은 하루 0.5mm 넘게 내린 날이에요. 우세 풍향은 날마다 가장 많이 분 방향 중 가장 자주 나온 방향이에요. 관측 비율이 낮으면 실제와 차이가 날 수 있어요.</p>
+      <p><span class="tag">교과 융합 프로젝트 '우리 학교 날씨 리포트'</span><span class="tag">[9수04-01]</span><span class="tag">[9과17-04]</span></p>
+    </details>
+    <div class="actions no-print"><button class="btn quiet" type="button" id="print-btn">인쇄하기 (A4)</button></div>
+  </article>
+
+  <footer>데이터: 송내중앙중학교 옥상 관측기 · 시각은 한국 표준시 · <a href="/privacy.html">개인정보 처리방침</a></footer>
+</main>
+<script src="/assets/common.js"></script>
+<script src="/assets/report.js"></script>
+</body>
+</html>

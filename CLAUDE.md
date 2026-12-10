@@ -19,12 +19,20 @@ Rust(axum) 서버 하나가 수집·계산·화면 제공을 모두 맡는다.
 - [src/store.rs](src/store.rs): 메모리에 최근 8일만 보관(재시작하면 DB에서, DB가 없으면 ZENTRA에서 다시 채움). ZENTRA 항목 이름을 내부 키로 바꾸고(`key_for`), `error_code≠0` 값은 버린다. `/api/dashboard`의 JSON(현재값, 오늘 통계, 안전 기준 판정, 24h 원자료/7d 1시간 평균 시계열, 강수 막대, 바람장미)을 여기서 만든다. 기압은 kPa→hPa로 바꿔 내보낸다.
 - [src/weather.rs](src/weather.rs): 기상청 정의의 체감온도(여름 5~9월은 습구온도 기반, 겨울은 바람냉각), 보퍼트 계급, 16방위, 풍향 벡터 평균.
 - [src/db.rs](src/db.rs): PostgreSQL(sqlx, `DATABASE_URL`이 있을 때만). ZENTRA 원자료를 오류 값까지 `measurements` 테이블(PK: 기기·시각·항목·포트)에 그대로 쌓고, 다시 받으면 덮어쓴다. 스키마는 [migrations/](migrations/)에 있고 시작할 때 `sqlx::migrate!`로 적용한다(컴파일 때 바이너리에 포함되므로 Dockerfile build 단계에서 복사, [build.rs](build.rs)가 SQL 변경 시 재빌드). 마이그레이션은 추가만 하고, 적용된 SQL 파일은 고치지 않는다(체크섬이 달라져 시작이 실패한다). 쿼리는 빌드 때 DB가 필요 없도록 `query!` 매크로를 쓰지 않는다. 접속은 지연 연결이라 DB가 늦게 떠도 서버·헬스체크는 먼저 뜨고, 수집기가 2분마다 재시도한다.
-- [src/zentra.rs](src/zentra.rs): v5 클라이언트. [src/main.rs](src/main.rs): 라우트와 `static/` 파일 제공(`STATIC_DIR`, 기본 `static`).
+- [src/zentra.rs](src/zentra.rs): v5 클라이언트. [src/main.rs](src/main.rs): `AppState`, `router()`(테스트도 이것을 쓴다), `static/` 파일 제공(`STATIC_DIR`, 기본 `static`).
+- 교육 플랫폼(DB 필요, 설계 근거는 [docs/threat-model.md](docs/threat-model.md)):
+  - [src/auth.rs](src/auth.rs): 세션 추출기 `PendingTeacher`(임시 비밀번호 상태 허용)·`Teacher`·`Admin`·`Student`, CSRF 미들웨어(비-GET은 `Origin`이 `PUBLIC_ORIGIN`(없으면 Host)과 같고 JSON일 때만), 메모리 요청 제한(로그인·입장은 **실패만** 센다: 학교 NAT), 관리자 생성(`ADMIN_EMAIL`·`ADMIN_BOOTSTRAP_PASSWORD`, 관리자가 없을 때만, 재설정은 `ADMIN_RESET=1`), 1시간마다 만료 세션·보존 기간(`DATA_RETENTION_DAYS`, 기본 180일) 지난 수업 삭제. 쿠키 `__Host-wc_t`(교사 8h)·`__Host-wc_s`(학생 2h), DB에는 토큰 SHA-256만.
+  - [src/account.rs](src/account.rs): 로그인·비밀번호 변경(다른 세션 모두 끊음)·관리자의 교사 추가(임시 비밀번호 72h)·재발급·비활성화·감사 기록 조회.
+  - [src/classes.rs](src/classes.rs): 수업(8자 수업코드, 학년도 말 3/1 자동 만료)·학생 입장(모둠 1~8, 번호 1~40, 실명 없음)·'꼬마 기상관측소' 일지(`submissions.payload` JSONB, `deny_unknown_fields`)·다음 날 실측과 예보 채점(최고기온 ±2°C, 비 0.5mm)·CSV(BOM, 수식 무력화). 교사 쿼리는 언제나 `teacher_id` 조건(관리자 예외), 학생의 수업은 세션에서만.
+  - [src/report.rs](src/report.rs): `measurements`(error_code=0)로 KST 일별·월별 통계와 규칙 기반 초안, 월별 10분 캐시. 공개 API는 게시된 달만. 관측 비율 분모는 관측 시작일(12-08)부터.
+  - [src/equipment.rs](src/equipment.rs): 동아리 장비 점검(교사 입력), 대시보드에는 마지막 점검일만 공개.
+  - 화면: `static/learn/`(학생), `static/teacher/`(교사, 해시 라우팅), `static/reports/`(공개 리포트, `?m=YYYY-MM`, A4 인쇄), `static/privacy.html`. 공용 `common.js`의 `api()`·`el()`(텍스트는 언제나 textContent), 하늘·구름 그림은 `icons.js`.
 - 화면: [static/index.html](static/index.html)이 대시보드(빌드 도구 없는 HTML, 차트는 직접 그린 SVG). 스타일·스크립트는 [static/assets/](static/assets/)의 공용 파일(`app.css`, `common.js` 도우미·테마, `charts.js` 차트, `dashboard.js` 페이지 로직)이고, 일반 `<script>`로 순서대로 읽어 최상위 선언을 공유한다. 글꼴 Pretendard는 `assets/fonts/`에서 직접 제공한다(OFL).
 - 보안 헤더: [src/main.rs](src/main.rs)의 `with_security_headers`가 모든 응답(404 포함)에 CSP(`self`만, 인라인 스크립트·스타일 금지)·HSTS·nosniff 등을 붙인다. **HTML에 `<script>` 본문, `style=""` 속성, 외부 CDN을 쓰지 않는다**(JS에서 `el.style.x = ...` 대입은 허용된다). `CSP_REPORT_ONLY=1`이면 CSP를 보고 전용으로 바꾼다. 마지막 측정이 3시간보다 오래되면 '데이터가 오래됨' 배지를 띄운다. ZENTRA를 직접 부르는 공개 프록시(`/api/data`, `/api/devices`)와 테스트 페이지는 누구나 기기 호출 한도를 소모할 수 있어 삭제했다. 다시 만들지 않는다. 학교 로고는 `static/logo.png`(또는 `.svg`)에 두면 헤더에 표시되고, 없으면 숨겨진다.
 - 안전 기준(폭염 체감 33°C, 돌풍 14m/s, 시간당 강수 30mm, 낙뢰 10km)은 [docs/curriculum-plan.md](docs/curriculum-plan.md)의 예시 값이다. 기준의 80%부터 '주의'. 이 관측기 데이터에는 낙뢰 항목이 없어 '데이터 없음'으로 표시한다.
 - 디자인: dataviz 스킬 기준(팔레트 토큰, 2계열 차트는 파랑·주황만, 이중 y축 금지, 모든 차트에 '표로 보기', 동기화된 십자선). 중학생 대상이라 본문 17px, 설명은 쉬운 말과 교육과정 성취기준 태그로 붙인다.
-- 환경변수: `ZENTRA_API_TOKEN`(없으면 로컬 키 파일), `ZENTRA_DEVICE_ID`(없으면 첫 기기), `DATABASE_URL`(선택, Railway에서는 `${{Postgres.DATABASE_URL}}` 참조 변수), `PORT`(기본 8080), `STATIC_DIR`.
+- 환경변수: `ZENTRA_API_TOKEN`(없으면 로컬 키 파일), `ZENTRA_DEVICE_ID`(없으면 첫 기기), `DATABASE_URL`(선택, Railway에서는 `${{Postgres.DATABASE_URL}}` 참조 변수), `PORT`(기본 8080), `STATIC_DIR`, `PUBLIC_ORIGIN`(쉼표로 여러 개), `ADMIN_EMAIL`·`ADMIN_BOOTSTRAP_PASSWORD`(sealed)·`ADMIN_RESET`, `DATA_RETENTION_DAYS`.
+- Railway 리전은 싱가포르(asia-southeast1)다. 처리방침([static/privacy.html](static/privacy.html))에 국외 보관을 적었다.
 
 ## ZENTRA Cloud 2.0 API (실측 확인)
 
@@ -42,7 +50,7 @@ Rust(axum) 서버 하나가 수집·계산·화면 제공을 모두 맡는다.
 ```bash
 # 테스트 (target/에 캐시)
 docker run --rm --user "$(id -u):$(id -g)" -e CARGO_HOME=/app/target/cargo-home -v "$PWD":/app -w /app rust:1-slim cargo test
-# DB 통합 테스트까지(#[ignore] 테스트 포함, 아래 PostgreSQL 컨테이너가 떠 있어야 한다)
+# DB 통합 테스트까지(#[ignore] 테스트 포함, 아래 PostgreSQL 컨테이너가 떠 있어야 한다). 보안 통합 테스트는 src/tests.rs
 docker run --rm --network wc-net --user "$(id -u):$(id -g)" -e CARGO_HOME=/app/target/cargo-home -e DATABASE_URL=postgres://postgres:dev@wc-pg:5432/weather -v "$PWD":/app -w /app rust:1-slim cargo test -- --include-ignored
 # 테스트 하나만
 docker run --rm --user "$(id -u):$(id -g)" -e CARGO_HOME=/app/target/cargo-home -v "$PWD":/app -w /app rust:1-slim cargo test store::tests::today_sums_precip_and_solar
@@ -52,6 +60,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/static":/app/static:ro -e ZENTRA
 # PostgreSQL까지 붙여 로컬 실행 (8080·8090은 다른 서비스가 쓰고 있을 수 있다)
 docker network create wc-net && docker run -d --name wc-pg --network wc-net -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=weather postgres:16-alpine
 docker run --rm --network wc-net -p 127.0.0.1:18090:8080 -e DATABASE_URL=postgres://postgres:dev@wc-pg:5432/weather -e ZENTRA_API_TOKEN="$(tr -d '[:space:]' < API_key_Zentracloud.txt)" -e ZENTRA_DEVICE_ID=A4102136 weather-center-test
+# 로그인이 필요한 화면은 playwright-core(~/.npm/_npx 캐시)로 시스템 Chrome을 몰아 확인한다(executablePath: /usr/bin/google-chrome).
 # 화면 확인 (headless Chrome)
 google-chrome --headless=new --no-sandbox --hide-scrollbars --virtual-time-budget=8000 --window-size=1280,3400 --screenshot=$TMPDIR/shot.png http://localhost:8080/
 ```

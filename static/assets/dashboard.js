@@ -202,8 +202,17 @@ function renderDevice() {
     ["기울기", D.tilt == null ? "—" : fmt(D.tilt) + "°", D.tilt != null && D.tilt > 2 ? "수평에서 기울어져 있어요. 강수·일사 값이 틀릴 수 있으니 점검이 필요해요." : "수평이 잘 맞아 있어요. 기울면 강수·일사 측정이 부정확해져요."],
     ["서버 수집", C.last_error ? "오류" : "정상", C.last_error ? C.last_error : `마지막 수집 ${C.last_success ? hm(C.last_success) : "—"}. 서버가 10분마다 새 자료를 확인해요.`],
   ];
+  if (equipment) {
+    const E = equipment;
+    items.push(E.checked_on
+      ? ["동아리 장비 점검", dateLabel(E.checked_on), (E.issues ? `문제 ${E.issues}건이 기록되어 있어요. ` : "") + (E.overdue ? `점검할 때가 지났어요(권장 ${dateLabel(E.next_due)}).` : `다음 점검 권장일은 ${dateLabel(E.next_due)}이에요. 석 달마다 점검해요.`)]
+      : ["동아리 장비 점검", "기록 없음", "기상 동아리가 석 달마다 배터리·강수 센서·수평·오염을 점검해요."]);
+  }
   $("device").replaceChildren(...items.map(([t, v, p]) => el("div", { class: "card" }, el("div", { class: "tile-label", text: t }), el("div", { class: "v", text: v }), el("p", { text: p }))));
 }
+
+let equipment = null;
+api("/api/equipment/latest").then((e) => { equipment = e; if (data) renderDevice(); }).catch(() => {});
 
 /* ---------- 기간 선택, 자동 새로고침 ---------- */
 document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
@@ -212,7 +221,7 @@ document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("clic
   document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
   load();
 }));
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (data) render(); });
+document.addEventListener("themechange", () => { if (data) render(); });
 load();
 setInterval(load, 5 * 60 * 1000);
 setInterval(() => data && renderHeader(), 60 * 1000);

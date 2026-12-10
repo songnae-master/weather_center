@@ -3,42 +3,73 @@
 //! - `GET /`               : 기상 대시보드 (static/index.html)
 //! - `GET /api/dashboard`  : 대시보드 데이터 (`?range=24h|7d`), 수집기가 모은 메모리 데이터에서 계산
 //! - `GET /api/status`     : 토큰·기기·수집기 상태
+//! - `/api/reports*`        : 게시된 월간 리포트(공개)
+//! - `/api/auth/*`, `/api/teacher/*`, `/api/admin/*` : 교사 로그인·수업·리포트 편집·장비 점검·계정 관리
+//! - `/api/learn/*`         : 학생(수업코드) 관측 일지
 //!
-//! `DATABASE_URL`이 있으면 수집한 원자료를 PostgreSQL에 쌓는다(`db.rs`). 없으면 메모리에만 둔다.
+//! `DATABASE_URL`이 있으면 수집한 원자료를 PostgreSQL에 쌓는다(`db.rs`). 없으면 메모리에만 두고
+//! 로그인이 필요한 기능은 쓸 수 없다. 보안 설계는 docs/threat-model.md.
 //!
 //! 토큰은 `ZENTRA_API_TOKEN` 환경변수(Railway) 또는 로컬의 `API_key_Zentracloud.txt`에서 읽고,
 //! 서버 밖으로 내보내지 않는다.
 
+mod account;
+mod api;
+mod auth;
+mod classes;
 mod collector;
 mod db;
+mod equipment;
+mod report;
 mod store;
 mod weather;
 mod zentra;
+#[cfg(test)]
+mod tests;
 
 use std::sync::Arc;
 
 use axum::{
-    extract::{Query, State},
-    http::{header, StatusCode},
+    extract::{DefaultBodyLimit, Query, State},
+    http::{header, HeaderValue, StatusCode},
+    middleware,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::json;
+use sqlx::PgPool;
 use tokio::sync::RwLock;
-use axum::http::HeaderValue;
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 use store::{Range, Store};
 
 const KEY_FILE: &str = "API_key_Zentracloud.txt";
 
-struct AppState {
+pub struct AppState {
     zentra: Option<zentra::Client>,
     default_device_id: Option<String>,
-    database: bool,
+    db: Option<PgPool>,
     store: Arc<RwLock<Store>>,
+    limiter: auth::Limiter,
+    /// 상태를 바꾸는 요청을 받을 출처(`PUBLIC_ORIGIN`, 쉼표로 여러 개). 비면 요청의 Host와 비교한다.
+    origins: Vec<String>,
+    reports: report::Cache,
+}
+
+impl AppState {
+    fn new(zentra: Option<zentra::Client>, default_device_id: Option<String>, db: Option<PgPool>, origins: Vec<String>) -> Self {
+        Self {
+            zentra,
+            default_device_id,
+            db,
+            store: Arc::new(RwLock::new(Store::default())),
+            limiter: auth::Limiter::default(),
+            origins,
+            reports: report::Cache::default(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -55,26 +86,28 @@ async fn main() {
     if db.is_none() {
         eprintln!("안내: DATABASE_URL이 없어 수집한 데이터를 메모리에만 보관합니다.");
     }
-    let state = Arc::new(AppState {
-        zentra: load_token().map(zentra::Client::new),
-        default_device_id: load_default_device_id(),
-        database: db.is_some(),
-        store: Arc::new(RwLock::new(Store::default())),
-    });
+    let origins: Vec<String> = std::env::var("PUBLIC_ORIGIN")
+        .unwrap_or_default()
+        .split(',')
+        .map(|o| o.trim().trim_end_matches('/').to_string())
+        .filter(|o| !o.is_empty())
+        .collect();
+    if origins.is_empty() {
+        eprintln!("안내: PUBLIC_ORIGIN이 없어 요청의 Host로 출처를 확인합니다. 배포 환경에서는 설정해 주세요.");
+    }
+    let state = Arc::new(AppState::new(load_token().map(zentra::Client::new), load_default_device_id(), db.clone(), origins));
     match &state.zentra {
         Some(client) => {
-            tokio::spawn(collector::run(client.clone(), state.default_device_id.clone(), db, state.store.clone()));
+            tokio::spawn(collector::run(client.clone(), state.default_device_id.clone(), db.clone(), state.store.clone()));
         }
         None => eprintln!("경고: ZENTRA_API_TOKEN 또는 {KEY_FILE}이 비어 있어 데이터를 수집하지 않습니다."),
     }
+    if let Some(db) = db {
+        tokio::spawn(auth::maintenance(db, state.clone()));
+    }
 
     let static_dir = std::env::var("STATIC_DIR").unwrap_or_else(|_| "static".into());
-    let app = Router::new()
-        .route("/api/status", get(status))
-        .route("/api/dashboard", get(dashboard))
-        .fallback_service(ServeDir::new(static_dir))
-        .with_state(state);
-    let app = with_security_headers(app);
+    let app = router(state, &static_dir);
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
@@ -82,6 +115,47 @@ async fn main() {
         .expect("포트 바인딩 실패");
     println!("listening on :{port}");
     axum::serve(listener, app).await.expect("서버 오류");
+}
+
+/// API 라우터 전체. 상태를 바꾸는 요청은 CSRF 확인을 거치고, 본문은 16KB까지 받는다.
+/// 로그인이 필요한 응답은 캐시하지 않는다.
+fn router(state: Arc<AppState>, static_dir: &str) -> Router {
+    let private = Router::new()
+        .route("/api/auth/login", post(account::login))
+        .route("/api/auth/logout", post(account::logout))
+        .route("/api/auth/me", get(account::me))
+        .route("/api/auth/password", post(account::change_password))
+        .route("/api/admin/teachers", get(account::list_teachers).post(account::create_teacher))
+        .route("/api/admin/teachers/{id}/reset", post(account::reset_teacher))
+        .route("/api/admin/teachers/{id}/disabled", post(account::set_disabled))
+        .route("/api/admin/audit", get(account::audit_log))
+        .route("/api/teacher/classes", get(classes::list_classes).post(classes::create_class))
+        .route("/api/teacher/classes/{id}", get(classes::get_class))
+        .route("/api/teacher/classes/{id}/active", post(classes::set_active))
+        .route("/api/teacher/classes/{id}/delete-data", post(classes::delete_class_data))
+        .route("/api/teacher/classes/{id}/export", get(classes::export_csv))
+        .route("/api/teacher/submissions/{id}/delete", post(classes::delete_submission))
+        .route("/api/teacher/reports", get(report::teacher_list))
+        .route("/api/teacher/reports/{month}", get(report::teacher_get).post(report::teacher_save))
+        .route("/api/teacher/equipment", get(equipment::list).post(equipment::create))
+        .route("/api/learn/join", post(classes::join))
+        .route("/api/learn/leave", post(classes::leave))
+        .route("/api/learn/me", get(classes::student_me))
+        .route("/api/learn/day", get(classes::day))
+        .route("/api/learn/journal", get(classes::my_journals).post(classes::submit_journal))
+        .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("no-store")));
+    let app = Router::new()
+        .route("/api/status", get(status))
+        .route("/api/dashboard", get(dashboard))
+        .route("/api/reports", get(report::list_published))
+        .route("/api/reports/{month}", get(report::get_published))
+        .route("/api/equipment/latest", get(equipment::latest))
+        .merge(private)
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn_with_state(state.clone(), auth::csrf))
+        .fallback_service(ServeDir::new(static_dir))
+        .with_state(state);
+    with_security_headers(app)
 }
 
 /// 외부 자원 없이 같은 출처만 허용한다(글꼴도 직접 제공). 인라인 스크립트·스타일 금지.
@@ -142,7 +216,7 @@ async fn status(State(state): State<Arc<AppState>>) -> Response {
         json!({
             "token_configured": state.zentra.is_some(),
             "default_device_id": state.default_device_id,
-            "database": state.database,
+            "database": state.db.is_some(),
             "collector": state.store.read().await.summary(),
         }),
     )
