@@ -46,7 +46,7 @@ Rust(axum) 서버 하나가 수집·계산·화면 제공을 모두 맡는다.
 
 ## 명령
 
-이 머신에는 cargo가 없다. 빌드·테스트는 Docker로 한다. Railway CLI는 `~/.local/bin/railway`에 있고 이 폴더는 `weather-center` 프로젝트의 `weather_center` 서비스에 연결되어 있다(`main` push 시 자동 배포).
+이 머신에는 cargo가 없다. 빌드·테스트는 Docker로 한다. Railway CLI는 `~/.local/bin/railway`에 있고 이 폴더는 `weather-center` 프로젝트의 `weather_center` 서비스에 연결되어 있다(`main` push 시 자동 배포). 서비스 설정(빌더 Dockerfile, 헬스체크 `/api/status`)은 IaC 파일 [.railway/railway.ts](.railway/railway.ts)에 있다(2026-12-11에 `railway.json`에서 옮김). 바꾸면 `npm install --prefix .railway`(처음 한 번) 뒤 `railway config plan`으로 확인하고 `railway config apply`로 적용한다. 변수는 IaC가 관리하지 않는다(unmanaged): 비밀값은 Railway 변수에만 둔다.
 
 ```bash
 # 테스트 (target/에 캐시)

@@ -4,3 +4,4 @@ API_key*
 .env.*
 .claude/
 /target
+.railway/node_modules/

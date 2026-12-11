@@ -4,3 +4,4 @@ target/
 API_key*
 .env*
 docs/
+.railway/
