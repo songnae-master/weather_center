@@ -108,11 +108,12 @@ async function classesPage() {
     el("td", { text: c.active ? c.join_code : "—" }),
     el("td", { text: c.active ? "열림" : "닫힘" }),
     el("td", { text: c.submissions }),
+    el("td", { text: c.photos }),
     me.admin ? el("td", { text: c.owner }) : null));
   panel().replaceChildren(
     el("h2", { text: "수업" }), form,
     el("h2", { text: "내 수업" }),
-    classes.length ? table(["수업", "종류", "수업코드", "상태", "제출", ...(me.admin ? ["담당"] : [])], rows) : el("p", { class: "muted", text: "아직 만든 수업이 없어요." }));
+    classes.length ? table(["수업", "종류", "수업코드", "상태", "일지", "사진", ...(me.admin ? ["담당"] : [])], rows) : el("p", { class: "muted", text: "아직 만든 수업이 없어요." }));
 }
 
 /* ---------- 수업 상세 ---------- */
@@ -123,7 +124,10 @@ function scoreText(sc) {
 }
 
 async function classPage(id) {
-  const { class: c, submissions, groups } = await api("/api/teacher/classes/" + encodeURIComponent(id));
+  const [{ class: c, submissions, groups }, { photos }] = await Promise.all([
+    api("/api/teacher/classes/" + encodeURIComponent(id)),
+    api(`/api/teacher/classes/${encodeURIComponent(id)}/photos`),
+  ]);
   const msg = el("p", { class: "msg", hidden: true, role: "status" });
   const toggle = el("button", { class: "btn quiet", type: "button", text: c.active ? "수업 닫기" : "다시 열기(새 코드)" });
   toggle.addEventListener("click", async () => {
@@ -132,7 +136,7 @@ async function classPage(id) {
   });
   const wipe = el("button", { class: "btn danger", type: "button", text: "제출물 모두 지우기" });
   wipe.addEventListener("click", async () => {
-    if (!confirmAsk(`'${c.title}'의 제출물 ${submissions.length}건을 모두 지웁니다. 되돌릴 수 없어요. 지울까요?`)) return;
+    if (!confirmAsk(`'${c.title}'의 일지 ${submissions.length}건과 사진 ${photos.length}장을 모두 지웁니다. 되돌릴 수 없어요. 지울까요?`)) return;
     try { await api(`/api/teacher/classes/${c.id}/delete-data`, {}); route(); } catch (err) { say(msg, err.message, "error"); }
   });
   const csv = el("a", { class: "btn quiet", href: `/api/teacher/classes/${c.id}/export`, download: `class-${c.id}-journal.csv`, text: "CSV 내려받기" });
@@ -160,6 +164,15 @@ async function classPage(id) {
       el("td", {}, del));
   });
 
+  const photoCards = photos.map((p) => {
+    const del = el("button", { class: "btn danger small", type: "button", text: "사진 지우기" });
+    del.addEventListener("click", async () => {
+      if (!confirmAsk("이 사진을 지울까요?")) return;
+      try { await api(`/api/teacher/photos/${p.id}/delete`, {}); route(); } catch (err) { say(msg, err.message, "error"); }
+    });
+    return photoCard(p, `/api/teacher/photos/${p.id}/image`, `${p.group_no}모둠${p.student_no ? ` ${p.student_no}번` : ""}`, el("div", { class: "actions" }, del));
+  });
+
   panel().replaceChildren(
     el("p", {}, el("a", { href: "#classes", text: "← 수업 목록" })),
     el("h2", { text: c.title }),
@@ -183,7 +196,10 @@ async function classPage(id) {
     el("p", { class: "lead", text: "최고기온은 실제와 ±2°C 안, 비는 0.5mm 기준으로 채점해요. 다음 날이 지나야 채점돼요." }),
     groups.length ? table(["모둠", "채점된 예보", "기온 맞힘", "비 맞힘"], groupRows) : el("p", { class: "muted", text: "아직 제출된 일지가 없어요." }),
     el("h2", { text: `제출된 일지 (${submissions.length}건)` }),
-    submissions.length ? table(["제출", "모둠", "관측일", "하늘 / 구름", "관찰", "예보", "채점", ""], subRows) : el("p", { class: "muted", text: "학생이 배움터에서 수업코드로 들어와 일지를 내면 여기에 보여요." }));
+    submissions.length ? table(["제출", "모둠", "관측일", "하늘 / 구름", "관찰", "예보", "채점", ""], subRows) : el("p", { class: "muted", text: "학생이 배움터에서 수업코드로 들어와 일지를 내면 여기에 보여요." }),
+    el("h2", { text: `하늘 사진 (${photos.length}장)` }),
+    el("p", { class: "lead", text: "사진은 위치·기종 같은 메타데이터를 지우고 촬영 설정만 저장해요. 얼굴이나 개인정보가 보이는 사진은 지워 주세요." }),
+    photos.length ? el("div", { class: "photo-grid" }, ...photoCards) : el("p", { class: "muted", text: "학생이 배움터에서 사진을 올리면 여기에 보여요." }));
 }
 
 /* ---------- 월간 리포트 ---------- */

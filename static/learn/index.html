@@ -97,6 +97,55 @@
     <p class="lead">예보는 다음 날이 지나야 채점돼요. 비는 0.5mm 넘게 내리면 '비 온 날'로 봐요.</p>
     <div id="entries" class="entries"></div>
 
+    <h2 id="photo-title">하늘 사진 올리기</h2>
+    <p class="lead">관측하면서 찍은 구름·밤하늘·노을 사진을 올려요. 사진 속 촬영 설정(셔터 속도 등)을 함께 저장해 두면 다음에 더 잘 찍을 수 있어요.</p>
+    <form id="photo-form" class="form" novalidate>
+      <div class="card stack">
+        <label class="field"><span>사진 고르기</span>
+          <input type="file" id="p-file" accept="image/jpeg,image/*">
+          <small>JPG 사진을 골라 주세요. 올릴 때 크기를 줄여요.</small>
+        </label>
+        <img id="p-preview" class="photo-preview" alt="고른 사진 미리 보기" hidden>
+        <p class="privacy-note">사진의 위치(GPS), 휴대폰 기종 같은 정보는 지우고 촬영 설정만 올려요. 얼굴, 이름표, 집 주소가 보이는 사진은 올리지 마세요.</p>
+      </div>
+
+      <fieldset class="card stack">
+        <legend>무엇을 찍었나요?</legend>
+        <div class="choices" id="p-kind"></div>
+        <label class="field"><span>사진 설명 <small>(200자까지)</small></span>
+          <input type="text" id="p-caption" maxlength="200" placeholder="예: 서쪽 하늘에 새털구름이 길게 퍼져 있었다">
+        </label>
+      </fieldset>
+
+      <fieldset class="card stack">
+        <legend>촬영 설정</legend>
+        <p class="hint" id="p-exif-note">사진을 고르면 사진 속 정보로 자동으로 채워요. 비어 있으면 카메라 앱에서 보고 적거나 비워 두세요.</p>
+        <div class="row">
+          <label class="field"><span>촬영 시각</span><input type="datetime-local" id="p-taken"></label>
+          <label class="field"><span>셔터 속도 <small>(예: 1/250, 2)</small></span><input type="text" id="p-shutter" inputmode="decimal" autocomplete="off" placeholder="1/250"></label>
+          <label class="field"><span>조리개 <small>(f값)</small></span><input type="number" id="p-fnum" step="0.1" min="0.5" max="64" inputmode="decimal" placeholder="1.8"></label>
+          <label class="field"><span>ISO</span><input type="number" id="p-iso" step="1" min="1" max="1000000" inputmode="numeric" placeholder="100"></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>초점거리 <small>(mm)</small></span><input type="number" id="p-focal" step="0.1" min="0.5" max="2000" inputmode="decimal"></label>
+          <label class="field"><span>35mm 환산 <small>(mm)</small></span><input type="number" id="p-focal35" step="1" min="1" max="5000" inputmode="numeric"></label>
+          <label class="field"><span>노출 보정 <small>(EV)</small></span><input type="number" id="p-bias" step="0.1" min="-10" max="10" inputmode="decimal"></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>플래시</span><select id="p-flash"><option value="">모름</option><option value="false">끔</option><option value="true">켬</option></select></label>
+          <label class="field"><span>화이트밸런스</span><select id="p-wb"><option value="">모름</option><option value="auto">자동</option><option value="manual">수동</option></select></label>
+        </div>
+        <p class="hint" id="p-tip"></p>
+      </fieldset>
+
+      <div class="actions"><button class="btn" type="submit">사진 올리기</button></div>
+      <p id="photo-msg" class="msg" hidden role="status"></p>
+    </form>
+
+    <h2>우리 모둠 사진</h2>
+    <p class="lead">사진은 우리 모둠과 선생님만 볼 수 있어요. 설정값과 도움말을 보고 다음 촬영 때 바꿔 보세요.</p>
+    <div id="photos" class="photo-grid"></div>
+
     <details class="explain card">
       <summary>이 활동은 무엇을 배우나요?</summary>
       <p>자유학기 주제선택 '꼬마 기상관측소' 활동이에요. 눈으로 본 하늘과 관측기 숫자를 나란히 놓고 비교하며 날씨를 읽는 눈을 키워요. 예보를 하고 실제와 비교하면서 기상 예보관이 하는 일을 체험해요.</p>
@@ -108,6 +157,7 @@
 </main>
 <script src="/assets/common.js"></script>
 <script src="/assets/icons.js"></script>
+<script src="/assets/photos.js"></script>
 <script src="/assets/learn.js"></script>
 </body>
 </html>

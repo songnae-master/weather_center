@@ -261,9 +261,10 @@ pub async fn create_class(State(state): State<Arc<AppState>>, Teacher(t): Teache
 }
 
 pub async fn list_classes(State(state): State<Arc<AppState>>, Teacher(t): Teacher) -> ApiResult<Json<Value>> {
-    let rows: Vec<(i64, String, String, String, bool, i64, String, i64)> = sqlx::query_as(
+    let rows: Vec<(i64, String, String, String, bool, i64, String, i64, i64)> = sqlx::query_as(
         "SELECT c.id, c.title, c.kind, c.join_code, c.active, extract(epoch FROM c.expires_at)::bigint, t.name,
-                (SELECT count(*) FROM submissions s WHERE s.class_id = c.id)
+                (SELECT count(*) FROM submissions s WHERE s.class_id = c.id),
+                (SELECT count(*) FROM photos p WHERE p.class_id = c.id)
          FROM classes c JOIN teachers t ON t.id = c.teacher_id
          WHERE $1 OR c.teacher_id = $2 ORDER BY c.active DESC, c.id DESC",
     )
@@ -273,15 +274,15 @@ pub async fn list_classes(State(state): State<Arc<AppState>>, Teacher(t): Teache
     .await?;
     let list: Vec<Value> = rows
         .into_iter()
-        .map(|(id, title, kind, code, active, expires, owner, n)| {
-            json!({ "id": id, "title": title, "kind": kind, "join_code": code, "active": active, "expires_at": expires, "owner": owner, "submissions": n })
+        .map(|(id, title, kind, code, active, expires, owner, n, photos)| {
+            json!({ "id": id, "title": title, "kind": kind, "join_code": code, "active": active, "expires_at": expires, "owner": owner, "submissions": n, "photos": photos })
         })
         .collect();
     Ok(Json(json!({ "classes": list })))
 }
 
 /// 교사 자신의 수업(관리자는 모든 수업)만 찾는다. 남의 수업은 없는 것과 같은 404.
-async fn owned_class(state: &AppState, t: &auth::PendingTeacher, id: i64) -> ApiResult<(String, String, String, bool, i64)> {
+pub async fn owned_class(state: &AppState, t: &auth::PendingTeacher, id: i64) -> ApiResult<(String, String, String, bool, i64)> {
     sqlx::query_as(
         "SELECT title, kind, join_code, active, extract(epoch FROM expires_at)::bigint
          FROM classes WHERE id = $1 AND ($2 OR teacher_id = $3)",
@@ -351,13 +352,16 @@ pub async fn set_active(
     Ok(Json(json!({ "ok": true, "join_code": code })))
 }
 
-/// 수업의 제출물을 모두 지운다(수업 자체와 수업코드는 남는다).
+/// 수업의 제출물(일지·사진)을 모두 지운다(수업 자체와 수업코드는 남는다).
 pub async fn delete_class_data(State(state): State<Arc<AppState>>, Teacher(t): Teacher, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     owned_class(&state, &t, id).await?;
     let db = state.db()?;
-    let n = sqlx::query("DELETE FROM submissions WHERE class_id = $1").bind(id).execute(db).await?.rows_affected();
-    auth::audit(db, t.id, "class.delete_data", &format!("{id}:{n}")).await;
-    Ok(Json(json!({ "deleted": n })))
+    let mut tx = db.begin().await?;
+    let n = sqlx::query("DELETE FROM submissions WHERE class_id = $1").bind(id).execute(&mut *tx).await?.rows_affected();
+    let p = sqlx::query("DELETE FROM photos WHERE class_id = $1").bind(id).execute(&mut *tx).await?.rows_affected();
+    tx.commit().await?;
+    auth::audit(db, t.id, "class.delete_data", &format!("{id}:{n}:{p}")).await;
+    Ok(Json(json!({ "deleted": n, "photos_deleted": p })))
 }
 
 pub async fn delete_submission(State(state): State<Arc<AppState>>, Teacher(t): Teacher, Path(id): Path<i64>) -> ApiResult<Json<Value>> {

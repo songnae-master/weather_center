@@ -319,6 +319,8 @@ pub const JOIN_IP: Rule = Rule { limit: 100, window: Duration::from_secs(600), b
 pub const JOIN_OK_IP: Rule = Rule { limit: 600, window: Duration::from_secs(600), backoff: false };
 /// 제출은 성공도 센다. 다시 입장해도 초기화되지 않도록 (수업, 모둠) 단위다.
 pub const SUBMIT: Rule = Rule { limit: 60, window: Duration::from_secs(3600), backoff: false };
+/// 사진 올리기. 한 장이 크므로 (수업, 모둠)마다 시간당 20장까지
+pub const PHOTO: Rule = Rule { limit: 20, window: Duration::from_secs(3600), backoff: false };
 
 struct Bucket {
     count: u32,

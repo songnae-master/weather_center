@@ -43,6 +43,7 @@ async function start() {
   $("journal-view").hidden = false;
   loadDay();
   loadEntries();
+  loadPhotos();
 }
 
 const dates = Array.from({ length: 8 }, (_, i) => kstDate(-i));
@@ -140,6 +141,103 @@ async function loadEntries() {
   try {
     const { submissions } = await api("/api/learn/journal");
     box.replaceChildren(...(submissions.length ? submissions.map((s) => entryCard(s)) : [el("p", { class: "muted", text: "아직 제출한 일지가 없어요. 위에서 첫 일지를 써 보세요." })]));
+  } catch (err) {
+    if (err.status === 401) return showJoin();
+    box.replaceChildren(el("p", { class: "msg error", text: err.message }));
+  }
+}
+
+/* ---------- 하늘 사진 ---------- */
+choiceGroup($("p-kind"), "pkind", PHOTO_KINDS, () => { $("p-tip").textContent = "도움말: " + PHOTO_TIPS[checked("pkind")]; });
+let photoData = null; // 줄인 사진의 data: URL
+
+const SETTING_INPUTS = ["p-taken", "p-shutter", "p-fnum", "p-iso", "p-focal", "p-focal35", "p-bias", "p-flash", "p-wb"];
+function fillSettings(st) {
+  const set = (id, v) => { $(id).value = v == null ? "" : String(v); };
+  set("p-taken", st.taken_at);
+  set("p-shutter", st.exposure_time == null ? null : st.exposure_time < 0.3 ? `1/${Math.round(1 / st.exposure_time)}` : Number(st.exposure_time.toFixed(1)));
+  set("p-fnum", st.f_number == null ? null : Number(st.f_number.toFixed(1)));
+  set("p-iso", st.iso);
+  set("p-focal", st.focal_length == null ? null : Number(st.focal_length.toFixed(1)));
+  set("p-focal35", st.focal_length_35mm);
+  set("p-bias", st.exposure_bias == null ? null : Number(st.exposure_bias.toFixed(2)));
+  set("p-flash", st.flash);
+  set("p-wb", st.white_balance);
+}
+
+$("p-file").addEventListener("change", async () => {
+  const file = $("p-file").files[0];
+  const msg = $("photo-msg");
+  photoData = null;
+  $("p-preview").hidden = true;
+  if (!file) return;
+  say(msg, "사진을 준비하는 중…");
+  try {
+    const st = readCameraSettings(await file.arrayBuffer());
+    fillSettings(st);
+    const found = Object.values(st).filter((v) => v != null).length;
+    $("p-exif-note").textContent = found
+      ? "사진 속 정보로 채웠어요. 틀린 값은 고쳐 주세요."
+      : "이 사진에는 촬영 설정 정보가 없어요(메신저로 받은 사진 등). 알면 직접 적고, 모르면 비워 두세요.";
+    photoData = await blobToDataUrl(await shrinkPhoto(file));
+    $("p-preview").src = photoData;
+    $("p-preview").hidden = false;
+    say(msg, "");
+  } catch (err) {
+    say(msg, err.message, "error");
+  }
+});
+
+function readSettings() {
+  const num = (id) => { const v = $(id).value.trim(); return v === "" ? null : Number(v); };
+  const st = {
+    taken_at: $("p-taken").value || null,
+    exposure_time: parseShutter($("p-shutter").value),
+    f_number: num("p-fnum"), iso: num("p-iso"), focal_length: num("p-focal"), focal_length_35mm: num("p-focal35"),
+    exposure_bias: num("p-bias"),
+    flash: $("p-flash").value === "" ? null : $("p-flash").value === "true",
+    white_balance: $("p-wb").value || null,
+  };
+  if (st.taken_at) st.taken_at = st.taken_at.slice(0, 16);
+  for (const k of ["iso", "focal_length_35mm"]) if (st[k] != null) st[k] = Math.round(st[k]);
+  const badField = Object.entries(st).find(([, v]) => typeof v === "number" && !Number.isFinite(v));
+  if (badField) throw new Error(badField[0] === "exposure_time" ? "셔터 속도는 1/250이나 2처럼 적어 주세요." : "촬영 설정에는 숫자만 적어 주세요.");
+  return st;
+}
+
+$("photo-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = $("photo-msg");
+  const kind = checked("pkind");
+  if (!photoData) return say(msg, "올릴 사진을 먼저 골라 주세요.", "error");
+  if (!kind) return say(msg, "무엇을 찍었는지 골라 주세요.", "error");
+  let settings;
+  try { settings = readSettings(); } catch (err) { return say(msg, err.message, "error"); }
+  const btn = e.submitter; if (btn) btn.disabled = true;
+  say(msg, "올리는 중…");
+  try {
+    await api("/api/learn/photos", { kind, caption: $("p-caption").value, settings, image: photoData.slice(photoData.indexOf(",") + 1) });
+    say(msg, "사진을 올렸어요. 아래 '우리 모둠 사진'에서 볼 수 있어요.", "ok");
+    $("photo-form").reset();
+    photoData = null;
+    $("p-preview").hidden = true;
+    $("p-tip").textContent = "";
+    loadPhotos();
+  } catch (err) {
+    if (err.status === 401) return showJoin();
+    say(msg, err.status === 413 ? "사진이 너무 커요. 다른 사진을 골라 주세요." : err.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+async function loadPhotos() {
+  const box = $("photos");
+  try {
+    const { photos } = await api("/api/learn/photos");
+    box.replaceChildren(...(photos.length
+      ? photos.map((p) => photoCard(p, `/api/learn/photos/${p.id}/image`, p.student_no ? `${p.student_no}번` : ""))
+      : [el("p", { class: "muted", text: "아직 올린 사진이 없어요." })]));
   } catch (err) {
     if (err.status === 401) return showJoin();
     box.replaceChildren(el("p", { class: "msg error", text: err.message }));

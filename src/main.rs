@@ -5,7 +5,7 @@
 //! - `GET /api/status`     : 토큰·기기·수집기 상태
 //! - `/api/reports*`        : 게시된 월간 리포트(공개)
 //! - `/api/auth/*`, `/api/teacher/*`, `/api/admin/*` : 교사 로그인·수업·리포트 편집·장비 점검·계정 관리
-//! - `/api/learn/*`         : 학생(수업코드) 관측 일지
+//! - `/api/learn/*`         : 학생(수업코드) 관측 일지·하늘 사진
 //!
 //! `DATABASE_URL`이 있으면 수집한 원자료를 PostgreSQL에 쌓는다(`db.rs`). 없으면 메모리에만 두고
 //! 로그인이 필요한 기능은 쓸 수 없다. 보안 설계는 docs/threat-model.md.
@@ -20,6 +20,7 @@ mod classes;
 mod collector;
 mod db;
 mod equipment;
+mod photos;
 mod report;
 mod store;
 mod weather;
@@ -120,7 +121,7 @@ async fn main() {
     axum::serve(listener, app).await.expect("서버 오류");
 }
 
-/// API 라우터 전체. 상태를 바꾸는 요청은 CSRF 확인을 거치고, 본문은 16KB까지 받는다.
+/// API 라우터 전체. 상태를 바꾸는 요청은 CSRF 확인을 거치고, 본문은 16KB까지 받는다(사진 올리기만 2.2MB).
 /// 로그인이 필요한 응답은 캐시하지 않는다.
 fn router(state: Arc<AppState>, static_dir: &str) -> Router {
     let private = Router::new()
@@ -138,6 +139,9 @@ fn router(state: Arc<AppState>, static_dir: &str) -> Router {
         .route("/api/teacher/classes/{id}/delete-data", post(classes::delete_class_data))
         .route("/api/teacher/classes/{id}/export", get(classes::export_csv))
         .route("/api/teacher/submissions/{id}/delete", post(classes::delete_submission))
+        .route("/api/teacher/classes/{id}/photos", get(photos::class_photos))
+        .route("/api/teacher/photos/{id}/image", get(photos::teacher_image))
+        .route("/api/teacher/photos/{id}/delete", post(photos::delete_photo))
         .route("/api/teacher/reports", get(report::teacher_list))
         .route("/api/teacher/reports/{month}", get(report::teacher_get).post(report::teacher_save))
         .route("/api/teacher/equipment", get(equipment::list).post(equipment::create))
@@ -146,6 +150,12 @@ fn router(state: Arc<AppState>, static_dir: &str) -> Router {
         .route("/api/learn/me", get(classes::student_me))
         .route("/api/learn/day", get(classes::day))
         .route("/api/learn/journal", get(classes::my_journals).post(classes::submit_journal))
+        // 사진 올리기만 본문 한도를 크게 둔다(안쪽 레이어가 바깥의 16KB 한도를 덮어쓴다).
+        .route(
+            "/api/learn/photos",
+            get(photos::my_photos).post(photos::upload).layer(DefaultBodyLimit::max(photos::UPLOAD_BODY_LIMIT)),
+        )
+        .route("/api/learn/photos/{id}/image", get(photos::my_image))
         .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("no-store")));
     let app = Router::new()
         .route("/api/status", get(status))

@@ -36,7 +36,19 @@ function weatherIcon(kind) {
     case "overcast": cloud(-4, -4, 0.85, "var(--muted)"); cloud(4, 4, 1); break;
     case "rain": case "nimbostratus": cloud(0, -6, 1, kind === "rain" ? "var(--unknown)" : "var(--muted)"); drops("rain"); break;
     case "snow": cloud(0, -6, 1); drops("snow"); break;
-    case "cumulus": cloud(-6, 2, 0.75); cloud(10, 6, 0.6); break;
+    case "cumulus": case "cloud": cloud(-6, 2, 0.75); cloud(10, 6, 0.6); break;
+    case "night_sky":
+      s.append(svg("path", { d: "M30 8a14 14 0 1 0 10 24A12 12 0 0 1 30 8z", fill: "var(--s1)" }));
+      for (const [x, y, r] of [[10, 10, 2], [18, 30, 1.6], [8, 38, 1.4], [40, 10, 1.6]]) s.append(svg("circle", { cx: x, cy: y, r, fill: "var(--warning)" }));
+      break;
+    case "sky":
+      s.append(svg("path", { d: "M12 34a12 12 0 0 1 24 0z", fill: "var(--s2)" }));
+      line(4, 36, 44, 36, 3);
+      for (const a of [-150, -120, -90, -60, -30]) {
+        const r = (a * Math.PI) / 180;
+        s.append(svg("line", { x1: 24 + 16 * Math.cos(r), y1: 34 + 16 * Math.sin(r), x2: 24 + 21 * Math.cos(r), y2: 34 + 21 * Math.sin(r), stroke: "var(--s2)", "stroke-width": 2.5, "stroke-linecap": "round" }));
+      }
+      break;
     case "stratus": line(6, 20, 42, 20, 5); line(4, 28, 40, 28, 5); line(8, 36, 44, 36, 5); break;
     case "cirrus":
       for (const [y, x] of [[14, 6], [24, 12], [34, 4]]) s.append(svg("path", { d: `M${x} ${y + 6} q12 -10 34 -6`, fill: "none", stroke: "var(--unknown)", "stroke-width": 2.5, "stroke-linecap": "round" }));

@@ -361,3 +361,81 @@ async fn reports_are_public_only_when_published(pool: PgPool) {
     // 학생·익명은 편집 API를 못 쓴다.
     assert_eq!(call(&app, "POST", "/api/teacher/reports/2026-12", None, Some(save("draft"))).await.status, StatusCode::UNAUTHORIZED);
 }
+
+fn base64(bytes: &[u8]) -> String {
+    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            out.push(if k <= c.len() { A[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+async fn get_raw(app: &Router, path: &str, cookie: &str) -> (StatusCode, Vec<u8>) {
+    let req = Request::builder().uri(path).header(header::COOKIE, cookie).body(Body::empty()).unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    (status, axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap().to_vec())
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "DATABASE_URL 필요"]
+async fn photos_drop_metadata_and_stay_in_group(pool: PgPool) {
+    let app = app(pool.clone());
+    add_teacher(&pool, "a@school.kr", false, false).await;
+    add_teacher(&pool, "b@school.kr", false, false).await;
+    let (a, b) = (login(&app, "a@school.kr").await, login(&app, "b@school.kr").await);
+    let (id, code) = new_class(&app, &a).await;
+    let g1 = join(&app, &code, 1).await.cookie.unwrap();
+    let g2 = join(&app, &code, 2).await.cookie.unwrap();
+
+    // 60KB짜리 ICC(APP2) 구간을 붙여 16KB 본문 한도를 넘는 사진도 받는지 본다.
+    let mut jpeg = crate::photos::tests::sample_jpeg(1600, 1200);
+    let mut icc = vec![0xFF, 0xE2, 0xEA, 0x62];
+    icc.extend(std::iter::repeat(b'I').take(0xEA62 - 2));
+    jpeg.splice(2..2, icc);
+    let settings = json!({ "taken_at": "2026-12-09T21:30", "exposure_time": 2.0, "f_number": 1.8, "iso": 800, "flash": false });
+    let body = json!({ "kind": "night_sky", "caption": "오리온자리", "settings": settings, "image": base64(&jpeg) });
+    let up = call(&app, "POST", "/api/learn/photos", Some(&g1), Some(body.clone())).await;
+    assert_eq!(up.status, StatusCode::OK, "{:?}", up.body);
+    let pid = up.body["id"].as_i64().unwrap();
+
+    // 허용하지 않은 메타데이터 항목, JPEG가 아닌 자료는 거절한다.
+    let mut gps = body.clone();
+    gps["settings"]["gps_latitude"] = json!(37.888);
+    assert_eq!(call(&app, "POST", "/api/learn/photos", Some(&g1), Some(gps)).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut png = body.clone();
+    png["image"] = json!(base64(b"\x89PNG\r\n\x1a\n0000"));
+    assert_eq!(call(&app, "POST", "/api/learn/photos", Some(&g1), Some(png)).await.status, StatusCode::BAD_REQUEST);
+    // 일지는 여전히 16KB 한도
+    let mut huge = journal(&today());
+    huge["observation"] = json!("a".repeat(20 * 1024));
+    assert_eq!(call(&app, "POST", "/api/learn/journal", Some(&g1), Some(huge)).await.status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    let mine = call(&app, "GET", "/api/learn/photos", Some(&g1), None).await;
+    assert_eq!(mine.body["photos"][0]["settings"]["iso"], 800);
+    assert_eq!(mine.body["photos"][0]["width"], 1600);
+    let (status, img) = get_raw(&app, &format!("/api/learn/photos/{pid}/image"), &g1).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(img.starts_with(&[0xFF, 0xD8]) && img.len() < 1000, "메타데이터 구간이 지워져야 한다: {}", img.len());
+    for bad in [&b"Exif"[..], b"GPS", b"SEFT", b"IIII"] {
+        assert!(!img.windows(bad.len()).any(|w| w == bad));
+    }
+    // 다른 모둠·다른 교사는 볼 수 없다.
+    assert_eq!(call(&app, "GET", "/api/learn/photos", Some(&g2), None).await.body["photos"], json!([]));
+    assert_eq!(get_raw(&app, &format!("/api/learn/photos/{pid}/image"), &g2).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(get_raw(&app, &format!("/api/teacher/photos/{pid}/image"), &b).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, "GET", &format!("/api/teacher/classes/{id}/photos"), Some(&b), None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, "POST", &format!("/api/teacher/photos/{pid}/delete"), Some(&b), Some(json!({}))).await.status, StatusCode::NOT_FOUND);
+    // 학생 세션으로 교사 사진 API를 쓸 수 없다.
+    assert_eq!(get_raw(&app, &format!("/api/teacher/photos/{pid}/image"), &g1).await.0, StatusCode::UNAUTHORIZED);
+
+    // 담당 교사는 보고 지울 수 있다.
+    assert_eq!(call(&app, "GET", &format!("/api/teacher/classes/{id}/photos"), Some(&a), None).await.body["photos"].as_array().unwrap().len(), 1);
+    assert_eq!(get_raw(&app, &format!("/api/teacher/photos/{pid}/image"), &a).await.0, StatusCode::OK);
+    assert_eq!(call(&app, "POST", &format!("/api/teacher/photos/{pid}/delete"), Some(&a), Some(json!({}))).await.status, StatusCode::OK);
+    assert_eq!(call(&app, "GET", "/api/learn/photos", Some(&g1), None).await.body["photos"], json!([]));
+}
